@@ -11,6 +11,9 @@ interface PendingRequest<T> {
   reject: (err: Error) => void;
 }
 
+/** Fail a request only after this long with no reply and no progress from the worker. */
+export const WORKER_STALL_TIMEOUT_MS = 5 * 60 * 1000;
+
 function abortError(): Error {
   const err = new Error("Synthesis aborted");
   err.name = "AbortError";
@@ -28,6 +31,7 @@ export class KokoroWorkerEngine implements TtsEngine {
   private lastProgress: TtsProgress = { status: "idle" };
   private queue: Promise<void> = Promise.resolve();
   private backend: TtsBackend = "wasm";
+  private stallTimer: ReturnType<typeof setTimeout> | null = null;
 
   setBackend(backend: TtsBackend): void {
     this.backend = backend;
@@ -56,9 +60,11 @@ export class KokoroWorkerEngine implements TtsEngine {
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;
       if (msg.type === "progress") {
+        if (this.pending.size > 0) this.watchForStall();
         this.emitProgress(msg.progress);
         return;
       }
+      if (this.pending.size <= 1) this.clearStallTimer();
       const entry = this.pending.get(msg.requestId);
       if (!entry) return;
       this.pending.delete(msg.requestId);
@@ -71,15 +77,36 @@ export class KokoroWorkerEngine implements TtsEngine {
         entry.resolve({ samples: msg.samples, sampleRate: msg.sampleRate } satisfies SynthesizedAudio);
       }
     };
+    worker.onmessageerror = () => {
+      this.failWorker(new Error("Kokoro worker sent an unreadable message"));
+    };
     worker.onerror = (event) => {
-      const err = new Error(event.message || "Kokoro worker crashed");
-      this.emitProgress({ status: "error", message: err.message });
-      for (const entry of this.pending.values()) entry.reject(err);
-      this.pending.clear();
-      this.worker = null;
+      this.failWorker(new Error(event.message || "Kokoro worker crashed"));
     };
     this.worker = worker;
     return worker;
+  }
+
+  private failWorker(err: Error) {
+    this.clearStallTimer();
+    this.emitProgress({ status: "error", message: err.message });
+    for (const entry of this.pending.values()) entry.reject(err);
+    this.pending.clear();
+    this.worker?.terminate();
+    this.worker = null;
+  }
+
+  /** Restart the stall countdown; any worker message counts as progress. */
+  private watchForStall() {
+    this.clearStallTimer();
+    this.stallTimer = setTimeout(() => {
+      this.failWorker(new Error("Kokoro worker stopped responding"));
+    }, WORKER_STALL_TIMEOUT_MS);
+  }
+
+  private clearStallTimer() {
+    if (this.stallTimer) clearTimeout(this.stallTimer);
+    this.stallTimer = null;
   }
 
   private enqueue<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
@@ -104,6 +131,7 @@ export class KokoroWorkerEngine implements TtsEngine {
           resolve: () => resolve(),
           reject,
         });
+        this.watchForStall();
         worker.postMessage({ type: "warmUp", requestId, backend: this.backend });
       });
     });
@@ -136,6 +164,7 @@ export class KokoroWorkerEngine implements TtsEngine {
             reject(err);
           },
         });
+        this.watchForStall();
         worker.postMessage({
           type: "synthesize",
           requestId,
@@ -149,6 +178,7 @@ export class KokoroWorkerEngine implements TtsEngine {
   }
 
   dispose(): void {
+    this.clearStallTimer();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
