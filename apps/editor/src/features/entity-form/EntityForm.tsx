@@ -9,6 +9,7 @@ import {
   type JsonSchemaObject,
 } from "@storyboard-editor/schema";
 import type { NoteEntity, StoryEntity, StoryIndex, ValidationIssue } from "@storyboard-editor/repo";
+import { DEPRECATED_REVIEW_FIELDS, groupEntityFields, type FieldGroup } from "./fieldGroups.js";
 
 export interface EntityFormProps {
   entity: StoryEntity;
@@ -480,6 +481,39 @@ function FieldEditor({
   );
 }
 
+function FieldGroupSection({
+  group,
+  issueCount,
+  noteCount,
+  children,
+}: {
+  group: FieldGroup;
+  issueCount: number;
+  noteCount: number;
+  children: React.ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState(group.defaultCollapsed);
+
+  return (
+    <div className="field-group">
+      <button
+        type="button"
+        className="field-group-header"
+        aria-expanded={!collapsed}
+        onClick={() => setCollapsed((prev) => !prev)}
+      >
+        <span className="tree-caret">{collapsed ? "▸" : "▾"}</span>
+        <span className="field-group-title">{group.label}</span>
+        <span className="field-group-badges">
+          {noteCount > 0 && <span className="indicator-note">✎{noteCount}</span>}
+          {issueCount > 0 && <span className="indicator-err">✕{issueCount}</span>}
+        </span>
+      </button>
+      {!collapsed && <div className="field-group-body">{children}</div>}
+    </div>
+  );
+}
+
 export function EntityForm({
   entity,
   index,
@@ -527,84 +561,183 @@ export function EntityForm({
     return map;
   }, [entityNotes, entity.id]);
 
-  const orderedKeys: string[] = [];
-  const seen = new Set<string>();
-  for (const key of Object.keys(propSchemas)) {
-    if (DEPRECATED_FIELDS.has(key)) continue;
-    orderedKeys.push(key);
-    seen.add(key);
-  }
-  for (const key of Object.keys(entity.data)) {
-    if (DEPRECATED_FIELDS.has(key) || seen.has(key)) continue;
-    orderedKeys.push(key);
-    seen.add(key);
+  const orderedKeys = useMemo(() => {
+    const keys: string[] = [];
+    const seen = new Set<string>();
+    for (const key of Object.keys(propSchemas)) {
+      keys.push(key);
+      seen.add(key);
+    }
+    for (const key of Object.keys(entity.data)) {
+      if (seen.has(key)) continue;
+      keys.push(key);
+      seen.add(key);
+    }
+    return keys;
+  }, [propSchemas, entity.data]);
+
+  const groups = useMemo(
+    () => groupEntityFields(orderedKeys, propSchemas, entity.data, entity.kind),
+    [orderedKeys, propSchemas, entity.data, entity.kind],
+  );
+
+  function handleFieldUpdate(key: string, nextVal: unknown) {
+    const nextData = { ...entity.data };
+    if (nextVal === undefined) {
+      delete nextData[key];
+    } else {
+      nextData[key] = nextVal;
+    }
+    onChangeData(nextData);
   }
 
   return (
     <div className="pane-scroll">
-      <div className="form-grid">
-        {orderedKeys.map((key) => {
-          const val = entity.data[key];
-          const isReadOnly = READONLY_FIELDS.has(key);
-          const fieldIssues = issuesByField.get(key) ?? [];
-          const fieldNotes = notesByField.get(key) ?? [];
-          const openFieldNotes = fieldNotes.filter((n) => n.status === "open");
+      <div className="form-groups">
+        {groups.map((group) => {
+          const groupIssues = group.keys.reduce(
+            (sum, k) => sum + (issuesByField.get(k)?.length ?? 0),
+            0,
+          );
+          const groupNotes = group.keys.reduce(
+            (sum, k) =>
+              sum + (notesByField.get(k)?.filter((n) => n.status === "open").length ?? 0),
+            0,
+          );
+          const isSingleObjectGroup =
+            group.id !== "group:core" &&
+            group.id !== "group:metadata" &&
+            group.keys.length === 1;
 
           return (
-            <div key={key} className="form-row">
-              <div className="form-key" title={String(propSchemas[key]?.resolved.description ?? "")}>
-                <span>{key}</span>
-                <span className="field-note-markers">
-                  {fieldNotes.length > 0 && (
-                    <button
-                      type="button"
-                      className={`badge ${openFieldNotes.length > 0 ? "badge-note" : "badge-ok"} field-note-badge`}
-                      title={`${openFieldNotes.length} open / ${fieldNotes.length} total note(s) on ${key}`}
-                      onClick={() => onSelectNote?.(openFieldNotes[0]?.id ?? fieldNotes[0].id)}
-                    >
-                      {openFieldNotes.length > 0 ? openFieldNotes.length : fieldNotes.length}n
-                    </button>
-                  )}
-                  {onAddFieldNote && (
-                    <button
-                      type="button"
-                      className="field-note-add"
-                      title={`Add note on ${key}`}
-                      onClick={() => onAddFieldNote(key)}
-                    >
-                      +
-                    </button>
-                  )}
-                </span>
-              </div>
-              <div className="form-val">
-                {isReadOnly ? (
-                  <span className="readonly-val">{val === undefined ? "—" : String(val)}</span>
-                ) : (
-                  <FieldEditor
-                    value={val}
-                    rawSchema={propSchemas[key]?.raw}
-                    resolvedSchema={propSchemas[key]?.resolved}
-                    index={index}
-                    onNavigateId={onNavigateId}
-                    onChange={(nextVal) => {
-                      const nextData = { ...entity.data };
-                      if (nextVal === undefined) {
-                        delete nextData[key];
-                      } else {
-                        nextData[key] = nextVal;
-                      }
-                      onChangeData(nextData);
-                    }}
-                  />
-                )}
-                {fieldIssues.map((iss) => (
-                  <div key={iss.id} className={`inline-issue inline-${iss.severity}`}>
-                    {iss.message}
-                  </div>
-                ))}
-              </div>
-            </div>
+            <FieldGroupSection
+              key={`${entity.key}:${group.id}`}
+              group={group}
+              issueCount={groupIssues}
+              noteCount={groupNotes}
+            >
+              {isSingleObjectGroup ? (
+                (() => {
+                  const key = group.keys[0];
+                  const val = entity.data[key];
+                  const fieldIssues = issuesByField.get(key) ?? [];
+                  const fieldNotes = notesByField.get(key) ?? [];
+                  const openFieldNotes = fieldNotes.filter((n) => n.status === "open");
+                  return (
+                    <div className="field-group-object-wrap">
+                      {(fieldNotes.length > 0 || onAddFieldNote) && (
+                        <div className="field-group-toolbar">
+                          {fieldNotes.length > 0 && (
+                            <button
+                              type="button"
+                              className={`badge ${openFieldNotes.length > 0 ? "badge-note" : "badge-ok"} field-note-badge`}
+                              onClick={() =>
+                                onSelectNote?.(openFieldNotes[0]?.id ?? fieldNotes[0].id)
+                              }
+                            >
+                              ✎ {openFieldNotes.length > 0 ? openFieldNotes.length : fieldNotes.length}
+                            </button>
+                          )}
+                          {onAddFieldNote && (
+                            <button
+                              type="button"
+                              className="field-note-add"
+                              title={`Add note on ${key}`}
+                              onClick={() => onAddFieldNote(key)}
+                            >
+                              + note
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <FieldEditor
+                        value={val}
+                        rawSchema={propSchemas[key]?.raw}
+                        resolvedSchema={propSchemas[key]?.resolved}
+                        index={index}
+                        onNavigateId={onNavigateId}
+                        onChange={(nextVal) => handleFieldUpdate(key, nextVal)}
+                      />
+                      {fieldIssues.map((iss) => (
+                        <div key={iss.id} className={`inline-issue inline-${iss.severity}`}>
+                          {iss.message}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="form-compact-list">
+                  {group.keys.map((key) => {
+                    const val = entity.data[key];
+                    const isReadOnly =
+                      READONLY_FIELDS.has(key) || DEPRECATED_REVIEW_FIELDS.has(key);
+                    const fieldIssues = issuesByField.get(key) ?? [];
+                    const fieldNotes = notesByField.get(key) ?? [];
+                    const openFieldNotes = fieldNotes.filter((n) => n.status === "open");
+
+                    return (
+                      <div key={key} className="form-compact-row">
+                        <div
+                          className="form-compact-key"
+                          title={String(propSchemas[key]?.resolved.description ?? key)}
+                        >
+                          <span className="form-compact-label">{key}</span>
+                          <span className="field-note-markers">
+                            {fieldNotes.length > 0 && (
+                              <button
+                                type="button"
+                                className={`badge ${openFieldNotes.length > 0 ? "badge-note" : "badge-ok"} field-note-badge`}
+                                title={`${openFieldNotes.length} open / ${fieldNotes.length} total note(s) on ${key}`}
+                                onClick={() =>
+                                  onSelectNote?.(openFieldNotes[0]?.id ?? fieldNotes[0].id)
+                                }
+                              >
+                                {openFieldNotes.length > 0
+                                  ? openFieldNotes.length
+                                  : fieldNotes.length}
+                                n
+                              </button>
+                            )}
+                            {onAddFieldNote && !isReadOnly && (
+                              <button
+                                type="button"
+                                className="field-note-add"
+                                title={`Add note on ${key}`}
+                                onClick={() => onAddFieldNote(key)}
+                              >
+                                +
+                              </button>
+                            )}
+                          </span>
+                        </div>
+                        <div className="form-compact-val">
+                          {isReadOnly ? (
+                            <span className="readonly-val">
+                              {val === undefined ? "—" : String(val)}
+                            </span>
+                          ) : (
+                            <FieldEditor
+                              value={val}
+                              rawSchema={propSchemas[key]?.raw}
+                              resolvedSchema={propSchemas[key]?.resolved}
+                              index={index}
+                              onNavigateId={onNavigateId}
+                              onChange={(nextVal) => handleFieldUpdate(key, nextVal)}
+                            />
+                          )}
+                          {fieldIssues.map((iss) => (
+                            <div key={iss.id} className={`inline-issue inline-${iss.severity}`}>
+                              {iss.message}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </FieldGroupSection>
           );
         })}
       </div>
