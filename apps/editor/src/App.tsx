@@ -73,6 +73,8 @@ import {
   type LoadedFolder,
 } from "./folderLoader.js";
 import { writeFilesToFolder } from "./folderWriter.js";
+import { conflictMessage } from "./diskRefresh.js";
+import { useDiskRefresh } from "./useDiskRefresh.js";
 import { DEFAULT_PARTICIPANTS, loadParticipants, saveParticipants } from "./participantsConfig.js";
 import type { TtsSettings } from "@storyboard-editor/tts";
 import { loadTtsSettings, saveTtsSettings } from "./features/read-aloud/ttsSettings.js";
@@ -260,6 +262,14 @@ export function App() {
   // Phase 4 state
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
   const [noteDraftTarget, setNoteDraftTarget] = useState<NoteDraftTarget | null>(null);
+
+  const diskRefresh = useDiskRefresh({
+    state: { files, savedFiles, dirtyPaths, folderHandle },
+    setFiles,
+    setSavedFiles,
+    setDirtyPaths,
+    setStatusMessage,
+  });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const resizingRef = useRef<boolean>(false);
@@ -617,6 +627,7 @@ export function App() {
     setRawParseError(null);
     setRepoName(loaded.name);
     setFolderHandle(loaded.handle);
+    diskRefresh.resetBaseline(loaded.stamps);
     setSavedFiles(loaded.files);
     setFiles(loaded.files);
     setDirtyPaths(new Set());
@@ -942,6 +953,20 @@ export function App() {
   async function handleSave() {
     if (!files || !folderHandle || dirtyPaths.size === 0 || hasParseError) return;
     try {
+      const overwrites = await diskRefresh.findSaveOverwrites(dirtyPaths);
+      if (overwrites.length > 0) {
+        const proceed = window.confirm(
+          "These files changed on disk since you loaded them:\n\n" +
+            overwrites.join("\n") +
+            "\n\nSaving will overwrite those changes (for example replies agents added to a note). Overwrite anyway?",
+        );
+        if (!proceed) {
+          setStatusMessage("Save cancelled. Your edits are kept; use Reload from disk to see the disk version.");
+          void diskRefresh.refreshFromDisk(true);
+          return;
+        }
+      }
+      diskRefresh.noteWriteStarted();
       const filesToWrite = files.filter((f) => dirtyPaths.has(f.path));
       let nextFiles = files;
 
@@ -949,7 +974,10 @@ export function App() {
         pending.items.some((i) => i.op === "move" || isNoteChangeItem(i) || isAttributedEditItem(i)) ||
         pending.reviewFlags.length > 0;
       if (hasMovesOrFlags) {
-        const mergedPending = mergePendingMoves(persistedPending, pending);
+        // Re-read pending.json so entries agents appended since the last poll are kept.
+        const diskPendingRaw = await diskRefresh.readDiskFile(PENDING_FILE_PATH);
+        const diskPending = diskPendingRaw !== null ? parsePendingChanges(diskPendingRaw) : persistedPending;
+        const mergedPending = mergePendingMoves(diskPending, pending);
         const pendingFile: VirtualFile = {
           path: PENDING_FILE_PATH,
           content: serializePendingChanges(mergedPending),
@@ -963,6 +991,7 @@ export function App() {
       setSavedFiles(nextFiles);
       setDirtyPaths(new Set());
       setPending(createEmptyPendingChanges());
+      await diskRefresh.noteFilesWritten(filesToWrite.map((f) => f.path));
       setStatusMessage(`Saved ${filesToWrite.length} file(s).`);
       setLoadError(null);
     } catch (err) {
@@ -1232,7 +1261,9 @@ export function App() {
     };
 
     try {
+      diskRefresh.noteWriteStarted();
       await writeFilesToFolder(folderHandle, [reviewsFile]);
+      await diskRefresh.noteFilesWritten([reviewsFile.path]);
       captureEntitySnapshots(repoName, targets);
       const nextFiles = mergeVirtualFiles(files, [reviewsFile]);
       setFiles(nextFiles);
@@ -1286,7 +1317,9 @@ export function App() {
 
     const metaFiles = [logFile, clearedPendingFile];
     if (folderHandle.mode !== "readonly") {
+      diskRefresh.noteWriteStarted();
       await writeFilesToFolder(folderHandle, metaFiles);
+      await diskRefresh.noteFilesWritten(metaFiles.map((f) => f.path));
     }
 
     const nextFiles = mergeVirtualFiles(files, metaFiles);
@@ -1318,6 +1351,7 @@ export function App() {
   }
 
   const canWriteRepo = Boolean(folderHandle && folderHandle.mode !== "readonly");
+  const canRefreshFromDisk = canWriteRepo;
 
   const canSave = canWriteRepo && dirtyPaths.size > 0 && !hasParseError;
   const pendingMoveCount =
@@ -1361,6 +1395,16 @@ export function App() {
           <button type="button" className="btn btn-xs btn-ghost" onClick={handleOpenFolder}>
             Open Folder
           </button>
+          {index && canRefreshFromDisk && (
+            <button
+              type="button"
+              className="btn btn-xs btn-ghost"
+              onClick={() => void diskRefresh.refreshFromDisk(true)}
+              title="Reload changes made on disk by agents or other apps"
+            >
+              Reload from disk
+            </button>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -1459,6 +1503,25 @@ export function App() {
 
       {loadError && <div className="error-banner">{loadError}</div>}
       {statusMessage && <div className="status-toast">{statusMessage}</div>}
+      {diskRefresh.showConflictBanner && (
+        <div className="disk-conflict-banner" role="alert">
+          <span>{conflictMessage(diskRefresh.conflicts.size)}</span>
+          <span className="disk-conflict-paths" title={Array.from(diskRefresh.conflicts).join("\n")}>
+            {Array.from(diskRefresh.conflicts).join(", ")}
+          </span>
+          <button type="button" className="btn btn-xs" onClick={() => void diskRefresh.reloadConflicts()}>
+            Reload from disk (discard my edits)
+          </button>
+          <button
+            type="button"
+            className="btn btn-xs btn-ghost"
+            onClick={diskRefresh.keepMine}
+            title="Keep your unsaved edits. Save will warn before overwriting the disk version."
+          >
+            Keep mine
+          </button>
+        </div>
+      )}
 
       {!index || !outline ? (
         <div className="welcome">
@@ -1904,6 +1967,7 @@ export function App() {
             errorCount={errorCount}
             warningCount={warningCount}
             dirtyCount={dirtyPaths.size}
+            conflictCount={diskRefresh.conflicts.size}
             problemsOpen={problemsOpen}
             sidebarCollapsed={sidebarCollapsed}
             rightPanelOpen={rightPanelOpen}

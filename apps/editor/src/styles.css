@@ -2544,3 +2544,17 @@ html, body, #root {
 .suggestion-diff {
   white-space: pre-wrap;
 }
+
+.disk-conflict-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-bottom: 1px solid var(--border);
+}
+.disk-conflict-paths { font-family: var(--mono); opacity: 0.85; }
+.status-item.status-conflict { color: var(--warn); }
