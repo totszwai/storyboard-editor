@@ -8,14 +8,17 @@ import {
   type IdPrefix,
   type JsonSchemaObject,
 } from "@storyboard-editor/schema";
-import type { StoryEntity, StoryIndex, ValidationIssue } from "@storyboard-editor/repo";
+import type { NoteEntity, StoryEntity, StoryIndex, ValidationIssue } from "@storyboard-editor/repo";
 
 export interface EntityFormProps {
   entity: StoryEntity;
   index: StoryIndex;
   issues: ValidationIssue[];
+  entityNotes?: NoteEntity[];
   onNavigateId: (typedId: string) => void;
   onChangeData: (nextData: Record<string, unknown>) => void;
+  onAddFieldNote?: (fieldPath: string) => void;
+  onSelectNote?: (noteId: string) => void;
 }
 
 const READONLY_FIELDS = new Set(["id", "revision", "updated_at", "updated_by"]);
@@ -481,8 +484,11 @@ export function EntityForm({
   entity,
   index,
   issues,
+  entityNotes = [],
   onNavigateId,
   onChangeData,
+  onAddFieldNote,
+  onSelectNote,
 }: EntityFormProps) {
   const schema = getSchemaForKind(entity.kind);
   const propSchemas = useMemo(
@@ -501,6 +507,25 @@ export function EntityForm({
     }
     return map;
   }, [issues, entity.key]);
+
+  const notesByField = useMemo(() => {
+    const map = new Map<string, NoteEntity[]>();
+    for (const note of entityNotes) {
+      for (const anchor of note.anchors) {
+        if (anchor.entity_id !== entity.id || !anchor.field_path || anchor.field_path === "body") {
+          continue;
+        }
+        const top = anchor.field_path.replace(/^\//, "").split(/[./]/)[0];
+        if (!top) continue;
+        const list = map.get(top) ?? [];
+        if (!list.includes(note)) {
+          list.push(note);
+          map.set(top, list);
+        }
+      }
+    }
+    return map;
+  }, [entityNotes, entity.id]);
 
   const orderedKeys: string[] = [];
   const seen = new Set<string>();
@@ -522,11 +547,35 @@ export function EntityForm({
           const val = entity.data[key];
           const isReadOnly = READONLY_FIELDS.has(key);
           const fieldIssues = issuesByField.get(key) ?? [];
+          const fieldNotes = notesByField.get(key) ?? [];
+          const openFieldNotes = fieldNotes.filter((n) => n.status === "open");
 
           return (
             <div key={key} className="form-row">
               <div className="form-key" title={String(propSchemas[key]?.resolved.description ?? "")}>
-                {key}
+                <span>{key}</span>
+                <span className="field-note-markers">
+                  {fieldNotes.length > 0 && (
+                    <button
+                      type="button"
+                      className={`badge ${openFieldNotes.length > 0 ? "badge-note" : "badge-ok"} field-note-badge`}
+                      title={`${openFieldNotes.length} open / ${fieldNotes.length} total note(s) on ${key}`}
+                      onClick={() => onSelectNote?.(openFieldNotes[0]?.id ?? fieldNotes[0].id)}
+                    >
+                      {openFieldNotes.length > 0 ? openFieldNotes.length : fieldNotes.length}n
+                    </button>
+                  )}
+                  {onAddFieldNote && (
+                    <button
+                      type="button"
+                      className="field-note-add"
+                      title={`Add note on ${key}`}
+                      onClick={() => onAddFieldNote(key)}
+                    >
+                      +
+                    </button>
+                  )}
+                </span>
               </div>
               <div className="form-val">
                 {isReadOnly ? (

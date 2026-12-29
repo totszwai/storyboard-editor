@@ -9,6 +9,8 @@ import {
   reorderBookInSeries,
   resolveSceneProse,
   validateStoryIndex,
+  type NoteAnchor,
+  type NoteEntity,
   type StoryEntity,
   type StoryIndex,
   type ValidationIssue,
@@ -21,6 +23,7 @@ import {
   computeEntityDiff,
   createEmptyPendingChanges,
   findUnreviewedEntities,
+  isNoteChangeItem,
   markEntitiesReviewed,
   mergePendingMoves,
   nextChangeSetId,
@@ -29,6 +32,7 @@ import {
   PENDING_FILE_PATH,
   recordEntityEdit,
   recordMove,
+  recordNoteActivity,
   REVIEWS_FILE_PATH,
   serializePendingChanges,
   serializeReviewsMap,
@@ -69,10 +73,23 @@ import { ReferencesPanel } from "./features/references-panel/ReferencesPanel.js"
 import { ValidationPanel } from "./features/validation-panel/ValidationPanel.js";
 import { SceneBoard } from "./features/scene-board/SceneBoard.js";
 import { ChangesPanel } from "./features/changes-panel/ChangesPanel.js";
+import {
+  createNote,
+  reanchorNotesForEntityData,
+  replyToNote,
+  resolveNoteAnchors,
+  setNoteStatus,
+  updateNoteAnchorPath,
+  type NoteAnchorResolution,
+  type NoteKind,
+  type NoteStatus,
+} from "@storyboard-editor/notes";
 import { ParticipantsSettings } from "./features/participants-settings/ParticipantsSettings.js";
+import { NotesPanel, type NoteDraftTarget } from "./features/notes-panel/NotesPanel.js";
+import { NotesInbox } from "./features/notes-inbox/NotesInbox.js";
 
 type DetailTab = "form" | "prose" | "raw";
-type ViewMode = "navigator" | "board" | "changes";
+type ViewMode = "navigator" | "board" | "changes" | "notes";
 
 interface EditorSnapshot {
   files: VirtualFile[];
@@ -145,6 +162,8 @@ export function App() {
   const [participants, setParticipants] = useState<ParticipantConfig[]>(DEFAULT_PARTICIPANTS);
   const [activeParticipantId, setActiveParticipantId] = useState<string>("fable");
   const [showParticipantsModal, setShowParticipantsModal] = useState<boolean>(false);
+  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
+  const [noteDraftTarget, setNoteDraftTarget] = useState<NoteDraftTarget | null>(null);
   const [isGitRepo, setIsGitRepo] = useState<boolean>(false);
   const [diffs, setDiffs] = useState<EntityDiffSummary[]>([]);
   const [loadingDiffs, setLoadingDiffs] = useState<boolean>(false);
@@ -207,6 +226,21 @@ export function App() {
   const changeSetLog = useMemo(
     () => (files ? parseChangeSetLogs(files) : []),
     [files],
+  );
+  const latestChangeSetId = changeSetLog[0]?.payload.id;
+
+  const noteResolutions = useMemo(() => {
+    const map = new Map<string, NoteAnchorResolution>();
+    if (!index) return map;
+    for (const note of index.notes) {
+      map.set(note.id, resolveNoteAnchors(note, index));
+    }
+    return map;
+  }, [index]);
+
+  const totalOpenNotes = useMemo(
+    () => (index ? index.notes.filter((n) => n.status === "open").length : 0),
+    [index],
   );
 
   const hasParseError = useMemo(
@@ -369,9 +403,13 @@ export function App() {
         nextBody,
       });
 
-      const nextFiles = mergeVirtualFiles(files, [result.file]);
+      const reanchored = index
+        ? reanchorNotesForEntityData(selectedEntity.id, result.nextData, index.notes)
+        : { updatedNotes: [], updatedFiles: [] };
+      const updatedFiles = [result.file, ...reanchored.updatedFiles];
+      const nextFiles = mergeVirtualFiles(files, updatedFiles);
       const nextDirty = new Set(dirtyPaths);
-      nextDirty.add(result.file.path);
+      for (const f of updatedFiles) nextDirty.add(f.path);
 
       const nextPending = recordEntityEdit(pending, {
         entityId: selectedEntity.id,
@@ -390,7 +428,7 @@ export function App() {
       setPending(nextPending);
       setStatusMessage(null);
     },
-    [files, selectedEntity, author, dirtyPaths, pending],
+    [files, index, selectedEntity, author, dirtyPaths, pending],
   );
 
   function handleSceneProseChange(sourcePath: string, isExternalFile: boolean, nextProse: string) {
@@ -577,7 +615,8 @@ export function App() {
       let nextFiles = files;
 
       const hasMovesOrFlags =
-        pending.items.some((i) => i.op === "move") || pending.reviewFlags.length > 0;
+        pending.items.some((i) => i.op === "move" || isNoteChangeItem(i)) ||
+        pending.reviewFlags.length > 0;
       if (hasMovesOrFlags) {
         const mergedPending = mergePendingMoves(persistedPending, pending);
         const pendingFile: VirtualFile = {
@@ -598,6 +637,127 @@ export function App() {
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  function handleCreateNote(input: {
+    title: string;
+    kind: NoteKind;
+    body: string;
+    anchors: NoteAnchor[];
+  }) {
+    if (!files || !index) return;
+    const effectiveAuthor = author.trim() || "eric";
+    pushSnapshot(files, dirtyPaths, pending);
+
+    const res = createNote(
+      {
+        title: input.title,
+        author: effectiveAuthor,
+        kind: input.kind,
+        anchors: input.anchors,
+        body: input.body,
+      },
+      index.notes,
+    );
+
+    const nextFiles = mergeVirtualFiles(files, [res.file]);
+    const nextDirty = new Set(dirtyPaths);
+    nextDirty.add(res.file.path);
+
+    const nextPending = recordNoteActivity(pending, {
+      noteId: res.note.id,
+      filePath: res.file.path,
+      action: "create",
+      before: null,
+      after: { status: res.note.status, kind: res.note.kind, anchors: res.note.anchors },
+      author: effectiveAuthor,
+      timestamp: res.note.created_at,
+      summary: `created ${res.note.kind} note`,
+    });
+
+    setFiles(nextFiles);
+    setDirtyPaths(nextDirty);
+    setPending(nextPending);
+    setFocusedNoteId(res.note.id);
+    setStatusMessage(`Added ${res.note.id}.`);
+  }
+
+  function handleReplyNote(note: NoteEntity, replyBody: string) {
+    if (!files) return;
+    const effectiveAuthor = author.trim() || "eric";
+    pushSnapshot(files, dirtyPaths, pending);
+
+    const res = replyToNote(note, { author: effectiveAuthor, body: replyBody });
+    const nextFiles = mergeVirtualFiles(files, [res.file]);
+    const nextDirty = new Set(dirtyPaths);
+    nextDirty.add(res.file.path);
+
+    const nextPending = recordNoteActivity(pending, {
+      noteId: note.id,
+      filePath: res.file.path,
+      action: "reply",
+      before: { reply_count: note.replies.length },
+      after: { reply_count: res.note.replies.length, latest_reply: replyBody },
+      author: effectiveAuthor,
+      summary: "replied to note",
+    });
+
+    setFiles(nextFiles);
+    setDirtyPaths(nextDirty);
+    setPending(nextPending);
+    setFocusedNoteId(note.id);
+    setStatusMessage(`Replied to ${note.id}.`);
+  }
+
+  function handleSetNoteStatus(
+    note: NoteEntity,
+    status: NoteStatus,
+    resolvedByChangeSet?: string,
+  ) {
+    if (!files) return;
+    const effectiveAuthor = author.trim() || "eric";
+    pushSnapshot(files, dirtyPaths, pending);
+
+    const res = setNoteStatus(note, status, { resolvedByChangeSet });
+    const nextFiles = mergeVirtualFiles(files, [res.file]);
+    const nextDirty = new Set(dirtyPaths);
+    nextDirty.add(res.file.path);
+
+    const action =
+      status === "resolved" ? "resolve" : status === "wontfix" ? "wontfix" : "reopen";
+    const nextPending = recordNoteActivity(pending, {
+      noteId: note.id,
+      filePath: res.file.path,
+      action,
+      before: { status: note.status },
+      after: {
+        status: res.note.status,
+        ...(res.note.resolved_by_change_set
+          ? { resolved_by_change_set: res.note.resolved_by_change_set }
+          : {}),
+      },
+      author: effectiveAuthor,
+      summary: `marked ${status}`,
+    });
+
+    setFiles(nextFiles);
+    setDirtyPaths(nextDirty);
+    setPending(nextPending);
+    setStatusMessage(`Marked ${note.id} as ${status}.`);
+  }
+
+  function handleUpdateAnchorPath(note: NoteEntity, anchorIndex: number, nextFieldPath: string) {
+    if (!files) return;
+    pushSnapshot(files, dirtyPaths, pending);
+
+    const res = updateNoteAnchorPath(note, anchorIndex, nextFieldPath);
+    const nextFiles = mergeVirtualFiles(files, [res.file]);
+    const nextDirty = new Set(dirtyPaths);
+    nextDirty.add(res.file.path);
+
+    setFiles(nextFiles);
+    setDirtyPaths(nextDirty);
+    setStatusMessage(`Updated anchor path on ${note.id} to ${nextFieldPath}.`);
   }
 
   async function handleSaveParticipants(next: ParticipantConfig[]) {
@@ -693,7 +853,7 @@ export function App() {
     setFiles(nextFiles);
     setSavedFiles((prev) => mergeVirtualFiles(prev, metaFiles));
     setPending((prev) => ({
-      items: prev.items.filter((i) => i.op !== "move"),
+      items: prev.items.filter((i) => i.op !== "move" && !isNoteChangeItem(i)),
       reviewFlags: [],
     }));
     setStatusMessage(`Logged change-set ${payload.id}.`);
@@ -722,7 +882,10 @@ export function App() {
   const pendingMoveCount =
     persistedPending.items.filter((i) => i.op === "move").length +
     pending.items.filter((i) => i.op === "move").length;
-  const changesBadgeCount = unreviewed.length + pendingMoveCount;
+  const pendingNoteCount =
+    persistedPending.items.filter(isNoteChangeItem).length +
+    pending.items.filter(isNoteChangeItem).length;
+  const changesBadgeCount = unreviewed.length + pendingMoveCount + pendingNoteCount;
 
   return (
     <div className="app-shell">
@@ -773,6 +936,13 @@ export function App() {
                 onClick={() => setViewMode("changes")}
               >
                 Changes ({changesBadgeCount})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${viewMode === "notes" ? "btn-active" : ""}`}
+                onClick={() => setViewMode("notes")}
+              >
+                Notes ({totalOpenNotes})
               </button>
             </div>
             <label className="author-field" title="Author name written to updated_by on save">
@@ -856,6 +1026,23 @@ export function App() {
           />
           <ValidationPanel issues={issues} onSelectIssue={handleSelectIssue} />
         </div>
+      ) : viewMode === "notes" ? (
+        <>
+          <NotesInbox
+            index={index}
+            resolutions={noteResolutions}
+            latestChangeSetId={latestChangeSetId}
+            onNavigateEntity={(entityId, noteId) => {
+              handleNavigateId(entityId);
+              setFocusedNoteId(noteId ?? null);
+              setViewMode("navigator");
+            }}
+            onReplyNote={handleReplyNote}
+            onSetNoteStatus={handleSetNoteStatus}
+            onUpdateAnchorPath={handleUpdateAnchorPath}
+          />
+          <ValidationPanel issues={issues} onSelectIssue={handleSelectIssue} />
+        </>
       ) : viewMode === "changes" ? (
         <>
           <ChangesPanel
@@ -965,17 +1152,36 @@ export function App() {
                       entity={selectedEntity}
                       index={index}
                       issues={issues}
+                      entityNotes={index.notesByEntityId.get(selectedEntity.id) ?? []}
                       onNavigateId={handleNavigateId}
                       onChangeData={(nextData) => handleEntityEdit(nextData)}
+                      onAddFieldNote={(fieldPath) =>
+                        setNoteDraftTarget({ entityId: selectedEntity.id, fieldPath })
+                      }
+                      onSelectNote={(noteId) => setFocusedNoteId(noteId)}
                     />
                   )}
                   {activeTab === "prose" && (
                     <ProsePane
                       entity={selectedEntity}
                       index={index}
+                      proseNotes={(index.notesByEntityId.get(selectedEntity.id) ?? []).filter((n) =>
+                        n.anchors.some(
+                          (a) => a.entity_id === selectedEntity.id && a.field_path === "body",
+                        ),
+                      )}
+                      resolutions={noteResolutions}
                       onNavigateId={handleNavigateId}
                       onChangeSceneProse={handleSceneProseChange}
                       onChangeEntityBody={(nextBody) => handleEntityEdit(selectedEntity.data, nextBody)}
+                      onAddProseNote={(quote) =>
+                        setNoteDraftTarget({
+                          entityId: selectedEntity.id,
+                          fieldPath: "body",
+                          quote,
+                        })
+                      }
+                      onSelectNote={(noteId) => setFocusedNoteId(noteId)}
                     />
                   )}
                   {activeTab === "raw" && (
@@ -999,7 +1205,22 @@ export function App() {
                   index={index}
                   onSelectKey={setSelectedKey}
                   onNavigateId={handleNavigateId}
-                />
+                >
+                  <NotesPanel
+                    entity={selectedEntity}
+                    notes={index.notesByEntityId.get(selectedEntity.id) ?? []}
+                    resolutions={noteResolutions}
+                    author={author}
+                    latestChangeSetId={latestChangeSetId}
+                    focusedNoteId={focusedNoteId}
+                    draftTarget={noteDraftTarget}
+                    onClearDraftTarget={() => setNoteDraftTarget(null)}
+                    onCreateNote={handleCreateNote}
+                    onReplyNote={handleReplyNote}
+                    onSetNoteStatus={handleSetNoteStatus}
+                    onUpdateAnchorPath={handleUpdateAnchorPath}
+                  />
+                </ReferencesPanel>
               ) : (
                 <div className="empty-state">No entity selected.</div>
               )}

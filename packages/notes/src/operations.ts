@@ -1,0 +1,171 @@
+import type { NoteAnchor, NoteEntity, NoteReply, VirtualFile } from "@storyboard-editor/repo";
+import { serializeNoteFile, validateNoteFrontmatter } from "./io.js";
+import { buildNoteSlug, noteFilePathFromSlug, noteIdFromSlug } from "./slug.js";
+import type {
+  CreateNoteInput,
+  NoteStatus,
+  ReplyNoteInput,
+  SetNoteStatusOptions,
+} from "./types.js";
+
+export interface NoteMutationResult {
+  note: NoteEntity;
+  file: VirtualFile;
+}
+
+function assertValidNoteData(data: Record<string, unknown>): void {
+  const issues = validateNoteFrontmatter(data);
+  if (issues.length > 0) {
+    throw new Error(
+      `Invalid note frontmatter: ${issues.map((i) => `${i.path}: ${i.message}`).join("; ")}`,
+    );
+  }
+}
+
+function sanitizeAnchors(anchors: NoteAnchor[]): NoteAnchor[] {
+  return anchors.map((anchor) => ({
+    entity_id: anchor.entity_id,
+    ...(anchor.field_path ? { field_path: anchor.field_path } : {}),
+    ...(anchor.quote ? { quote: anchor.quote } : {}),
+  }));
+}
+
+export function createNote(
+  input: CreateNoteInput,
+  existingNotes: NoteEntity[] = [],
+): NoteMutationResult {
+  const createdAt = input.createdAt ?? new Date().toISOString();
+  const createdDate = new Date(createdAt);
+  const existingSlugs = existingNotes.flatMap((n) => [n.id, n.path]);
+  const slug = buildNoteSlug(input.title, existingSlugs, createdDate);
+  const id = noteIdFromSlug(slug);
+  const path = noteFilePathFromSlug(slug);
+  const anchors = sanitizeAnchors(input.anchors);
+
+  const data: Record<string, unknown> = {
+    id,
+    author: input.author.trim() || "eric",
+    created_at: createdAt,
+    anchors,
+    kind: input.kind,
+    status: "open",
+    replies: [],
+  };
+  assertValidNoteData(data);
+
+  const body = input.body.startsWith("\n") ? input.body : `\n${input.body}`;
+  const draftNote: NoteEntity = {
+    id,
+    path,
+    author: String(data.author),
+    created_at: createdAt,
+    kind: input.kind,
+    status: "open",
+    anchors,
+    replies: [],
+    body,
+    data,
+    rawContent: "",
+  };
+
+  const file = serializeNoteFile(draftNote, data, body);
+  return {
+    note: { ...draftNote, rawContent: file.content },
+    file,
+  };
+}
+
+export function replyToNote(note: NoteEntity, input: ReplyNoteInput): NoteMutationResult {
+  const trimmedBody = input.body.trim();
+  if (!trimmedBody) {
+    throw new Error("Reply body cannot be empty.");
+  }
+
+  const reply: NoteReply = {
+    author: input.author.trim() || "eric",
+    created_at: input.createdAt ?? new Date().toISOString(),
+    body: trimmedBody,
+  };
+  const nextReplies = [...note.replies, reply];
+  const nextData: Record<string, unknown> = {
+    ...note.data,
+    replies: nextReplies,
+  };
+  assertValidNoteData(nextData);
+
+  const file = serializeNoteFile(note, nextData);
+  return {
+    note: {
+      ...note,
+      replies: nextReplies,
+      data: nextData,
+      rawContent: file.content,
+    },
+    file,
+  };
+}
+
+export function setNoteStatus(
+  note: NoteEntity,
+  status: NoteStatus,
+  options: SetNoteStatusOptions = {},
+): NoteMutationResult {
+  const nextData: Record<string, unknown> = {
+    ...note.data,
+    status,
+  };
+
+  if (status === "resolved" && options.resolvedByChangeSet) {
+    nextData.resolved_by_change_set = options.resolvedByChangeSet;
+  } else if (status === "open") {
+    delete nextData.resolved_by_change_set;
+  }
+  assertValidNoteData(nextData);
+
+  const file = serializeNoteFile(note, nextData);
+  const nextResolvedBy =
+    typeof nextData.resolved_by_change_set === "string"
+      ? nextData.resolved_by_change_set
+      : undefined;
+
+  return {
+    note: {
+      ...note,
+      status,
+      ...(nextResolvedBy ? { resolved_by_change_set: nextResolvedBy } : { resolved_by_change_set: undefined }),
+      data: nextData,
+      rawContent: file.content,
+    },
+    file,
+  };
+}
+
+export function updateNoteAnchorPath(
+  note: NoteEntity,
+  anchorIndex: number,
+  nextFieldPath: string,
+): NoteMutationResult {
+  if (anchorIndex < 0 || anchorIndex >= note.anchors.length) {
+    throw new Error(`Anchor index ${anchorIndex} out of bounds for ${note.id}`);
+  }
+
+  const nextAnchors = note.anchors.map((anchor, idx) =>
+    idx === anchorIndex ? { ...anchor, field_path: nextFieldPath } : { ...anchor },
+  );
+  const nextData: Record<string, unknown> = {
+    ...note.data,
+    anchors: sanitizeAnchors(nextAnchors),
+  };
+  assertValidNoteData(nextData);
+
+  const file = serializeNoteFile(note, nextData);
+  return {
+    note: {
+      ...note,
+      anchors: nextAnchors,
+      data: nextData,
+      rawContent: file.content,
+    },
+    file,
+  };
+}

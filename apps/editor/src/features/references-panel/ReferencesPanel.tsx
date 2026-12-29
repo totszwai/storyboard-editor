@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { StoryEntity, StoryIndex } from "@storyboard-editor/repo";
 
 export interface ReferencesPanelProps {
@@ -5,6 +6,7 @@ export interface ReferencesPanelProps {
   index: StoryIndex;
   onNavigateId: (typedId: string) => void;
   onSelectKey: (entityKey: string) => void;
+  children?: ReactNode;
 }
 
 export function ReferencesPanel({
@@ -12,13 +14,13 @@ export function ReferencesPanel({
   index,
   onNavigateId,
   onSelectKey,
+  children,
 }: ReferencesPanelProps) {
   const outgoing = index.forwardRefs.get(entity.key) ?? [];
   const incomingById = index.reverseRefs.get(entity.id) ?? [];
   const incomingByKey =
     entity.key !== entity.id ? (index.reverseRefs.get(entity.key) ?? []) : [];
   const incoming = [...incomingById, ...incomingByKey];
-  const notes = index.notesByEntityId.get(entity.id) ?? [];
 
   const uniqueOutgoing = Array.from(new Map(outgoing.map((e) => [e.toRaw, e])).values());
 
@@ -73,44 +75,7 @@ export function ReferencesPanel({
         )}
       </div>
 
-      <div className="tree-group">
-        <div className="tree-group-title">Notes ({notes.length})</div>
-        {notes.length === 0 ? (
-          <div style={{ color: "var(--muted)", fontSize: 12 }}>No notes anchored here.</div>
-        ) : (
-          notes.map((note) => (
-            <div key={note.id} className="note-card">
-              <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
-                <span className={`badge ${note.status === "open" ? "badge-note" : "badge-ok"}`}>
-                  {note.status}
-                </span>
-                <span className="badge">{note.kind}</span>
-                <span style={{ color: "var(--muted)", fontSize: 11, marginLeft: "auto" }}>
-                  {note.author}
-                </span>
-              </div>
-              {note.anchors
-                .filter((a) => a.entity_id === entity.id && (a.field_path || a.quote))
-                .map((a, idx) => (
-                  <div key={idx} className="entity-path" style={{ marginBottom: 4 }}>
-                    {a.field_path ? `@${a.field_path} ` : ""}
-                    {a.quote ? `"${a.quote}"` : ""}
-                  </div>
-                ))}
-              <div style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>{note.body.trim()}</div>
-              {note.replies.length > 0 && (
-                <div style={{ marginTop: 6, paddingLeft: 8, borderLeft: "2px solid var(--border)" }}>
-                  {note.replies.map((reply, idx) => (
-                    <div key={idx} style={{ fontSize: 11, marginTop: 4 }}>
-                      <strong>{reply.author}:</strong> {reply.body}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </div>
+      {children}
     </div>
   );
 }

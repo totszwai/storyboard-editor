@@ -18,6 +18,9 @@
   "references": [
     {
       "path": "../../packages/changes"
+    },
+    {
+      "path": "../../packages/notes"
     }
   ]
 }
