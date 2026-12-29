@@ -1,8 +1,34 @@
 import type { VirtualFile } from "@storyboard-editor/repo";
 
+export interface FsWritableFileStream {
+  write(data: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface FsFileHandle {
+  name: string;
+  kind: "file";
+  getFile(): Promise<File>;
+  createWritable?: () => Promise<FsWritableFileStream>;
+}
+
+export interface FsDirHandle {
+  name: string;
+  entries(): AsyncIterableIterator<[string, FsDirHandle | FsFileHandle]>;
+  getDirectoryHandle?: (name: string, options?: { create?: boolean }) => Promise<FsDirHandle>;
+  getFileHandle?: (name: string, options?: { create?: boolean }) => Promise<FsFileHandle>;
+  kind: "directory";
+}
+
+export type FolderHandle =
+  | { mode: "tauri"; rootPath: string }
+  | { mode: "browser"; dirHandle: FsDirHandle }
+  | { mode: "readonly" };
+
 export interface LoadedFolder {
   name: string;
   files: VirtualFile[];
+  handle: FolderHandle;
 }
 
 const IGNORED_DIRS = new Set([".git", "node_modules", "dist", "target"]);
@@ -48,19 +74,7 @@ export async function openFolderViaTauri(): Promise<LoadedFolder | null> {
   const files: VirtualFile[] = [];
   await readTauriDirRecursive(selected, "", readDir, readTextFile, files);
   const name = selected.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? selected;
-  return { name, files };
-}
-
-interface FsDirHandle {
-  name: string;
-  entries(): AsyncIterableIterator<[string, FsDirHandle | FsFileHandle]>;
-  kind: "directory";
-}
-
-interface FsFileHandle {
-  name: string;
-  kind: "file";
-  getFile(): Promise<File>;
+  return { name, files, handle: { mode: "tauri", rootPath: selected } };
 }
 
 async function walkBrowserDir(
@@ -81,14 +95,17 @@ async function walkBrowserDir(
 }
 
 export async function openFolderViaBrowserPicker(): Promise<LoadedFolder | null> {
-  const picker = (window as unknown as { showDirectoryPicker?: () => Promise<FsDirHandle> })
-    .showDirectoryPicker;
+  const picker = (
+    window as unknown as {
+      showDirectoryPicker?: (opts?: { mode?: "read" | "readwrite" }) => Promise<FsDirHandle>;
+    }
+  ).showDirectoryPicker;
   if (!picker) return null;
   try {
-    const dir = await picker();
+    const dir = await picker({ mode: "readwrite" });
     const files: VirtualFile[] = [];
     await walkBrowserDir(dir, "", files);
-    return { name: dir.name, files };
+    return { name: dir.name, files, handle: { mode: "browser", dirHandle: dir } };
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") return null;
     throw err;
@@ -111,5 +128,5 @@ export async function loadFolderFromFileList(fileList: FileList): Promise<Loaded
     if (!isAllowedFile(file.name)) continue;
     files.push({ path: rel, content: await file.text() });
   }
-  return { name: rootName, files };
+  return { name: rootName, files, handle: { mode: "readonly" } };
 }

@@ -8,6 +8,9 @@
       "path": "./packages/repo"
     },
     {
+      "path": "./packages/changes"
+    },
+    {
       "path": "./apps/editor"
     }
   ]

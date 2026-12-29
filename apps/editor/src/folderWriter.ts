@@ -1,0 +1,84 @@
+import type { VirtualFile } from "@storyboard-editor/repo";
+import type { FolderHandle, FsDirHandle } from "./folderLoader.js";
+
+function dirname(relPath: string): string {
+  const slash = relPath.lastIndexOf("/");
+  return slash >= 0 ? relPath.slice(0, slash) : "";
+}
+
+async function writeViaTauri(rootPath: string, files: VirtualFile[]): Promise<void> {
+  const { exists, mkdir, remove, rename, writeTextFile } = await import("@tauri-apps/plugin-fs");
+  const cleanRoot = rootPath.replace(/[\\/]+$/, "");
+
+  for (const file of files) {
+    const normalizedRel = file.path.replace(/\\/g, "/").replace(/^\/+/, "");
+    const dir = dirname(normalizedRel);
+    if (dir) {
+      const fullDir = `${cleanRoot}/${dir}`;
+      if (!(await exists(fullDir))) {
+        await mkdir(fullDir, { recursive: true });
+      }
+    }
+
+    const targetPath = `${cleanRoot}/${normalizedRel}`;
+    const tempPath = `${targetPath}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    try {
+      await writeTextFile(tempPath, file.content);
+      await rename(tempPath, targetPath);
+    } catch {
+      // On Windows, rename over an existing file can fail depending on FS semantics; fall back cleanly.
+      try {
+        if (await exists(tempPath)) await remove(tempPath);
+      } catch {
+        // ignore cleanup error
+      }
+      await writeTextFile(targetPath, file.content);
+    }
+  }
+}
+
+async function writeViaBrowser(rootDir: FsDirHandle, files: VirtualFile[]): Promise<void> {
+  for (const file of files) {
+    const segments = file.path.replace(/\\/g, "/").split("/").filter(Boolean);
+    if (segments.length === 0) continue;
+
+    let currentDir = rootDir;
+    for (let i = 0; i < segments.length - 1; i++) {
+      if (!currentDir.getDirectoryHandle) {
+        throw new Error("Browser directory handle does not support writing");
+      }
+      currentDir = await currentDir.getDirectoryHandle(segments[i], { create: true });
+    }
+
+    const fileName = segments[segments.length - 1];
+    if (!currentDir.getFileHandle) {
+      throw new Error("Browser directory handle does not support writing files");
+    }
+    const fileHandle = await currentDir.getFileHandle(fileName, { create: true });
+    if (!fileHandle.createWritable) {
+      throw new Error("File System Access API createWritable() is unavailable");
+    }
+    const writable = await fileHandle.createWritable();
+    await writable.write(file.content);
+    await writable.close();
+  }
+}
+
+export async function writeFilesToFolder(
+  handle: FolderHandle,
+  files: VirtualFile[],
+): Promise<void> {
+  if (files.length === 0) return;
+  if (handle.mode === "tauri") {
+    await writeViaTauri(handle.rootPath, files);
+    return;
+  }
+  if (handle.mode === "browser") {
+    await writeViaBrowser(handle.dirHandle, files);
+    return;
+  }
+  throw new Error(
+    "This folder was opened in read-only fallback mode. Open with Chrome/Edge directory picker or the desktop app to save.",
+  );
+}
