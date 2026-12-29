@@ -1866,6 +1866,7 @@ export function App() {
                         <NotesPanel
                           entity={selectedEntity}
                           notes={selectedEntityNotes}
+                          index={index}
                           resolutions={noteResolutions}
                           author={author}
                           latestChangeSetId={latestChangeSetId}
@@ -1876,6 +1877,8 @@ export function App() {
                           onReplyNote={handleReplyNote}
                           onSetNoteStatus={handleSetNoteStatus}
                           onUpdateAnchorPath={handleUpdateAnchorPath}
+                          onAcceptSuggestion={handleAcceptSuggestion}
+                          onRejectSuggestion={handleRejectSuggestion}
                         />
                       </ReferencesPanel>
                     ) : (

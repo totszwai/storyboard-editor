@@ -40,7 +40,7 @@ const entity: StoryEntity = {
 describe("note replies", () => {
   it("renders a multiline reply box on the notes panel, inbox and suggestion card", () => {
     const panel = createElement(NotesPanel, {
-      entity, notes: [note], resolutions: new Map(), author: "eric",
+      entity, index: indexStoryFiles([]), notes: [note], resolutions: new Map(), author: "eric",
       onClearDraftTarget: noop, onCreateNote: noop, onReplyNote: noop,
       onSetNoteStatus: noop, onUpdateAnchorPath: noop,
     });
