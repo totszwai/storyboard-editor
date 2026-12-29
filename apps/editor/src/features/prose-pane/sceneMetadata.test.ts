@@ -61,7 +61,7 @@ describe("parseSceneMetadata", () => {
   });
 
   it("leaves prose alone when there is no separator", () => {
-    const text = "Status: tired\n\nHe walked on.\n";
+    const text = "Note: tired\n\nHe walked on.\n";
     expect(parseSceneMetadata(text)).toEqual({ metadata: null, proseStart: 0 });
   });
 
@@ -89,5 +89,34 @@ describe("replaceProseAfterMetadata", () => {
     const next = replaceProseAfterMetadata(headerPassage, proseStart, "Edited prose.\n");
     expect(next).toBe(headerPassage.slice(0, proseStart) + "Edited prose.\n");
     expect(next.startsWith("\nStatus: Rough Draft v0.1")).toBe(true);
+  });
+});
+
+
+describe("header without separator", () => {
+  const noSeparator = [
+    "",
+    "Status: Rough Draft v0.1 — 2026-12-29",
+    "Passage 15 | Breakfast at the Hangar | POV: Evalyne | Time: Morning | Location: Hangar | Purpose: Reset the pace.",
+    "",
+    "After the shop, Kaelen brought her across.",
+    "",
+  ].join("\n");
+
+  it("treats a leading Status header without --- as metadata", () => {
+    const result = parseSceneMetadata(noSeparator);
+    expect(result.metadata).toMatchObject({ status: "Rough Draft v0.1 — 2026-12-29", pov: "Evalyne", location: "Hangar" });
+    expect(noSeparator.slice(result.proseStart)).toBe("After the shop, Kaelen brought her across.\n");
+  });
+
+  it("keeps the header bytes when the prose is edited", () => {
+    const result = parseSceneMetadata(noSeparator);
+    const saved = replaceProseAfterMetadata(noSeparator, result.proseStart, "New prose.\n");
+    expect(saved).toBe(noSeparator.slice(0, noSeparator.indexOf("After the shop")) + "New prose.\n");
+  });
+
+  it("does not treat prose that merely contains Status: as a header", () => {
+    const prose = "The mill was quiet.\nStatus: unclear\n";
+    expect(parseSceneMetadata(prose).proseStart).toBe(0);
   });
 });

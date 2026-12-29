@@ -71,6 +71,44 @@ function findHeaderBlock(text: string): HeaderBlock | null {
   return { fields, label: labelParts.length > 0 ? labelParts.join(" | ") : undefined, proseStart };
 }
 
+const STATUS_LINE_RE = /^Status\s*:/i;
+const PASSAGE_LINE_RE = /^Passage\s+\d+\s*\|/i;
+
+/**
+ * Header without a `---` separator: a leading `Status:` line, optionally followed by one
+ * `Passage NN | ...` line. Only applies when the first non-blank line starts with `Status:`.
+ */
+function findUnseparatedStatusHeader(text: string): HeaderBlock | null {
+  const lines = splitLines(text);
+  let index = 0;
+  while (index < lines.length && lines[index]!.line.trim() === "") index++;
+  if (index >= lines.length || !STATUS_LINE_RE.test(lines[index]!.line.trim())) return null;
+
+  const headerLines = [lines[index]!];
+  let next = index + 1;
+  while (next < lines.length && lines[next]!.line.trim() === "") next++;
+  if (next < lines.length && PASSAGE_LINE_RE.test(lines[next]!.line.trim())) headerLines.push(lines[next]!);
+
+  const fields: Record<string, string> = {};
+  const labelParts: string[] = [];
+  for (const entry of headerLines) {
+    let sawKeyOnLine = false;
+    for (const segment of entry.line.trim().split(" | ").map((part) => part.trim()).filter(Boolean)) {
+      const match = KEY_VALUE_RE.exec(segment);
+      if (match) {
+        sawKeyOnLine = true;
+        fields[match[1]!.toLowerCase()] = match[2]!.trim();
+      } else if (!sawKeyOnLine) {
+        labelParts.push(segment);
+      }
+    }
+  }
+
+  let proseStart = headerLines[headerLines.length - 1]!.end;
+  while (proseStart < text.length && /\s/.test(text[proseStart]!)) proseStart++;
+  return { fields, label: labelParts.length > 0 ? labelParts.join(" | ") : undefined, proseStart };
+}
+
 function readText(value: unknown): string | undefined {
   if (typeof value === "string" && value.trim()) return value.trim();
   if (typeof value === "number") return String(value);
@@ -99,7 +137,7 @@ export function parseSceneMetadata(
   text: string,
   frontmatter?: Record<string, unknown> | null,
 ): SceneMetadataResult {
-  const header = findHeaderBlock(text);
+  const header = findHeaderBlock(text) ?? findUnseparatedStatusHeader(text);
   const fromFrontmatter = readFrontmatter(frontmatter);
   const fields = header?.fields ?? {};
 

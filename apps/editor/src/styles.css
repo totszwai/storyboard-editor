@@ -1850,6 +1850,36 @@ html, body, #root {
   overflow: hidden;
 }
 
+.scene-split-narrow {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.scene-split-narrow .scene-split-form {
+  display: none;
+}
+
+.scene-split-narrow.scene-split-fields-open {
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.scene-split-narrow.scene-split-fields-open .scene-split-form {
+  display: flex;
+  border-top: 1px solid var(--border);
+}
+
+.scene-split-fields-toggle {
+  justify-self: end;
+  margin: 4px 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
 .scene-split-prose {
   min-width: 0;
   min-height: 0;

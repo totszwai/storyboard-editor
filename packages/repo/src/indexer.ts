@@ -11,6 +11,16 @@ import type {
   VirtualFile,
 } from "./types.js";
 
+const EDITOR_HIDDEN_DIRS = new Set([".notes", ".story-editor"]);
+
+/** Archived (`_archive`) and hidden directories are not story content, except the editor's own `.notes`/`.story-editor`. */
+export function isArchivedOrHiddenPath(path: string): boolean {
+  const dirs = normalizeRepoPath(path).split("/").slice(0, -1);
+  return dirs.some(
+    (dir) => dir === "_archive" || (dir.startsWith(".") && !EDITOR_HIDDEN_DIRS.has(dir)),
+  );
+}
+
 export function normalizeRepoPath(filePath: string): string {
   return filePath.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
 }
@@ -153,10 +163,12 @@ export function indexStoryFiles(rawFiles: VirtualFile[]): StoryIndex {
   const notesByEntityId = new Map<string, NoteEntity[]>();
   const openNoteCountByEntityId = new Map<string, number>();
   const parseIssues: ValidationIssue[] = [];
+  const parsedEntities: StoryEntity[] = [];
   let reviewsFile: { path: string; data: unknown; rawContent: string } | undefined;
 
   for (const rawFile of rawFiles) {
     const path = normalizeRepoPath(rawFile.path);
+    if (isArchivedOrHiddenPath(path)) continue;
     files.set(path, { path, content: rawFile.content });
   }
 
@@ -278,10 +290,39 @@ export function indexStoryFiles(rawFiles: VirtualFile[]): StoryIndex {
       ...(typeof data.canon_status === "string" ? { canonStatus: data.canon_status } : {}),
     };
 
-    entitiesByKey.set(key, entity);
     entitiesByPath.set(file.path, entity);
-    if (id && (!entitiesById.has(id) || kind === "series")) {
-      entitiesById.set(id, entity);
+    parsedEntities.push(entity);
+  }
+
+  // Duplicate IDs: the lexicographically first path wins, and every clash is reported.
+  // Series-scoped files (audio bible, art manifest, ...) reuse the series ID by design, so group by key.
+  const candidatesByKey = new Map<string, StoryEntity[]>();
+  for (const entity of parsedEntities) {
+    if (!entity.id) continue;
+    const list = candidatesByKey.get(entity.key) ?? [];
+    list.push(entity);
+    candidatesByKey.set(entity.key, list);
+  }
+  const losers = new Set<StoryEntity>();
+  for (const candidates of candidatesByKey.values()) {
+    const id = candidates[0]!.id;
+    if (candidates.length < 2) continue;
+    candidates.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    for (const loser of candidates.slice(1)) losers.add(loser);
+    parseIssues.push({
+      id: "duplicate:" + id,
+      entityId: id,
+      entityPath: candidates[0]!.path,
+      severity: "error",
+      source: "parse",
+      message: "Duplicate entity ID \"" + id + "\" in " + candidates.map((c) => c.path).join(", ") + "; using " + candidates[0]!.path,
+    });
+  }
+  for (const entity of [...parsedEntities].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+    if (losers.has(entity)) continue;
+    entitiesByKey.set(entity.key, entity);
+    if (entity.id && (!entitiesById.has(entity.id) || entity.kind === "series")) {
+      entitiesById.set(entity.id, entity);
     }
     registerSubEntities(entity, subEntityOwners, declaredVariants);
   }
