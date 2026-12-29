@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AutoCommitter } from "./autoCommit.js";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import {
@@ -35,6 +36,7 @@ export class StoryRepoContext {
   readonly repoRoot: string;
   readonly readonly: boolean;
   readonly notesOnly: boolean;
+  autoCommit: AutoCommitter | null = null;
 
   constructor(options: StoryRepoContextOptions) {
     this.repoRoot = resolve(options.repoRoot);
@@ -82,6 +84,7 @@ export class StoryRepoContext {
       }
       throw err;
     }
+    this.autoCommit?.notifyWrite();
   }
 
   writeVirtualFiles(files: VirtualFile[]): void {

@@ -77,7 +77,12 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
     const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
 
     if (pathname === "/health" && req.method === "GET") {
-      sendJson(res, 200, { ok: true, readonly: options.ctx.readonly });
+      const autoCommit = options.ctx.autoCommit;
+      sendJson(res, 200, {
+        ok: true,
+        readonly: options.ctx.readonly,
+        ...(autoCommit ? { autoCommit: autoCommit.getStatus() } : {}),
+      });
       return;
     }
 

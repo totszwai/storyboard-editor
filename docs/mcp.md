@@ -138,6 +138,11 @@ A prebuilt image is published to `ghcr.io/totszwai/storyboard-mcp` (`latest`, `s
 | `HOST` | `0.0.0.0` | Bind address. |
 | `READONLY` | – | Set to `1` to start with `--readonly`. |
 | `NOTES_ONLY` | – | Set to `1` to start with `--notes-only` (ignored when `READONLY=1`). |
+| `AUTO_COMMIT` | – | Set to `1` to commit story changes (MCP writes and editor saves over SMB) after an idle period. Off with `READONLY=1`. The `--auto-commit` flag does the same. |
+| `AUTO_COMMIT_IDLE_SEC` | `30` | Seconds without changes before auto-committing. |
+| `AUTO_PUSH` | – | Set to `1` to push auto-commits. Never force-pushes. |
+| `AUTO_COMMIT_REMOTE` / `AUTO_COMMIT_BRANCH` | `origin` / `main` | Remote and branch to pull from and push to. |
+| `GIT_CREDENTIALS_FILE` | `/stories/.git-credentials` if present | Credentials file for `git pull`/`git push`, overriding the clone's `credential.helper` (which points at the NAS host path). |
 
 Mount the parent folder that holds the story repositories at `/stories`. Run as the uid/gid that owns the story files on the share (e.g. `3002:3002`) so write tools and notes can save.
 
@@ -160,6 +165,30 @@ services:
 ```
 
 To serve a different story, change `STORY` and redeploy; the mount stays the same. To run a second story at the same time, add another service with its own `STORY` and host port.
+
+### Auto-commit to Forgejo
+
+With `AUTO_COMMIT=1`, the server waits until the story folder has been unchanged for `AUTO_COMMIT_IDLE_SEC` seconds, runs `git pull --rebase --autostash` (falling back to `--ff-only`), commits with `git add -A`, and pushes when `AUTO_PUSH=1`. Each commit's author is whoever made the change: the note or change-set `author`, or the file's `updated_by`, as `<name> <name@etostudio.local>`. The committer stays the clone's configured user (`chores`). A batch by several authors becomes one commit per author when the files can be separated; otherwise the first author commits with `Co-authored-by` trailers.
+
+If the pull conflicts, the rebase is aborted, local changes stay uncommitted, and the error shows in `/health` as `autoCommit.lastError` until the files change again. `.git-credentials` and atomic-write temp files are excluded through `.git/info/exclude` and never committed. The story clone needs `user.name`/`user.email` set (the committer) and a remote it can reach.
+
+```yaml
+services:
+  storyboard-mcp:
+    image: ghcr.io/totszwai/storyboard-mcp:latest
+    user: "3002:3002"
+    environment:
+      STORY: epic-mech-adventure
+      STORY_MCP_TOKEN: "PUT-A-LONG-RANDOM-TOKEN-HERE"
+      STORY_MCP_REVIEW_TOKEN: "PUT-A-DIFFERENT-LONG-RANDOM-TOKEN-HERE"
+      AUTO_COMMIT: "1"
+      AUTO_PUSH: "1"
+    volumes:
+      - /mnt/<pool>/agent/storyboard-editor:/stories
+    ports:
+      - "3847:3847"
+    restart: unless-stopped
+```
 
 ### mcpserve `config.toml`
 
