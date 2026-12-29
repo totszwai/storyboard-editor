@@ -40,6 +40,8 @@ export function ReadAloudBar({
     ? "⏸ Pause"
     : playback.status === "paused"
       ? "▶ Resume"
+      : playback.status === "loading"
+        ? "⏳ Loading…"
       : hasSelection
         ? "▶ Play selection"
         : "▶ Play";
@@ -114,6 +116,10 @@ export function ReadAloudBar({
               }`
             : playback.progress.message ?? "Loading voice model…"}
         </span>
+      )}
+
+      {isActive && playback.status === "loading" && !isModelDownloading && (
+        <span className="read-aloud-progress">Generating…</span>
       )}
 
       {playback.status === "error" && playback.error && (
