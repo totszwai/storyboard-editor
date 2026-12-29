@@ -49,6 +49,17 @@ import {
   type WebhookDeliveryResult,
 } from "@storyboard-editor/changes";
 import {
+  createNote,
+  reanchorNotesForEntityData,
+  replyToNote,
+  resolveNoteAnchors,
+  setNoteStatus,
+  updateNoteAnchorPath,
+  type NoteAnchorResolution,
+  type NoteKind,
+  type NoteStatus,
+} from "@storyboard-editor/notes";
+import {
   isTauriRuntime,
   loadFolderFromFileList,
   openFolderViaBrowserPicker,
@@ -65,36 +76,57 @@ import {
   isGitRepoAvailable,
 } from "./gitService.js";
 import { sendChangeSetWebhooks } from "./webhookClient.js";
-import { OutlineTree } from "./features/outline-tree/OutlineTree.js";
+import { ActivityBar, type SidebarView } from "./features/activity-bar/ActivityBar.js";
+import { ExplorerSidebar } from "./features/explorer/ExplorerSidebar.js";
+import { summarizeEntityIssues } from "./features/explorer/explorerModel.js";
+import { SearchSidebar } from "./features/search-sidebar/SearchSidebar.js";
+import { SettingsSidebar } from "./features/settings-sidebar/SettingsSidebar.js";
+import { EditorTabs, type EditorTabItem } from "./features/editor-tabs/EditorTabs.js";
 import { EntityForm } from "./features/entity-form/EntityForm.js";
 import { RawView } from "./features/raw-view/RawView.js";
 import { ProsePane } from "./features/prose-pane/ProsePane.js";
 import { ReferencesPanel } from "./features/references-panel/ReferencesPanel.js";
-import { ValidationPanel } from "./features/validation-panel/ValidationPanel.js";
+import { ProblemsPanel } from "./features/problems-panel/ProblemsPanel.js";
+import { buildStubSheetFile } from "./features/problems-panel/problemsModel.js";
+import { StatusBar } from "./features/status-bar/StatusBar.js";
+import { QuickOpenModal } from "./features/quick-open/QuickOpenModal.js";
 import { SceneBoard } from "./features/scene-board/SceneBoard.js";
 import { ChangesPanel } from "./features/changes-panel/ChangesPanel.js";
-import {
-  createNote,
-  reanchorNotesForEntityData,
-  replyToNote,
-  resolveNoteAnchors,
-  setNoteStatus,
-  updateNoteAnchorPath,
-  type NoteAnchorResolution,
-  type NoteKind,
-  type NoteStatus,
-} from "@storyboard-editor/notes";
-import { ParticipantsSettings } from "./features/participants-settings/ParticipantsSettings.js";
 import { NotesPanel, type NoteDraftTarget } from "./features/notes-panel/NotesPanel.js";
 import { NotesInbox } from "./features/notes-inbox/NotesInbox.js";
 
-type DetailTab = "form" | "prose" | "raw";
-type ViewMode = "navigator" | "board" | "changes" | "notes";
+type EditorSubView = "split" | "prose" | "form" | "raw";
 
 interface EditorSnapshot {
   files: VirtualFile[];
   dirtyPaths: string[];
   pending: PendingChangesState;
+}
+
+const SIDEBAR_WIDTH_KEY = "storyboard-editor:sidebar-width";
+const SIDEBAR_COLLAPSED_KEY = "storyboard-editor:sidebar-collapsed";
+const RIGHT_PANEL_KEY = "storyboard-editor:right-panel-open";
+
+function readNumberStorage(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const val = Number(raw);
+    if (!Number.isFinite(val)) return fallback;
+    return Math.min(max, Math.max(min, val));
+  } catch {
+    return fallback;
+  }
+}
+
+function readBoolStorage(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return raw === "true";
+  } catch {
+    return fallback;
+  }
 }
 
 function mergeVirtualFiles(base: VirtualFile[], updates: VirtualFile[]): VirtualFile[] {
@@ -145,39 +177,60 @@ function parseChangeSetLogs(files: VirtualFile[]): ChangeSetLogEntry[] {
       // Ignore malformed log files
     }
   }
-  return entries.sort((a, b) => b.payload.created_at.localeCompare(a.payload.created_at));
+  entries.sort((a, b) => b.payload.created_at.localeCompare(a.payload.created_at));
+  return entries;
 }
 
 export function App() {
-  const isDesktop = isTauriRuntime();
   const [repoName, setRepoName] = useState<string>("");
   const [folderHandle, setFolderHandle] = useState<FolderHandle | null>(null);
   const [savedFiles, setSavedFiles] = useState<VirtualFile[]>([]);
   const [files, setFiles] = useState<VirtualFile[] | null>(null);
-  const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(new Set());
-  const [pending, setPending] = useState<PendingChangesState>(createEmptyPendingChanges);
+  const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(() => new Set());
+  const [pending, setPending] = useState<PendingChangesState>(() => createEmptyPendingChanges());
   const [undoStack, setUndoStack] = useState<EditorSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<EditorSnapshot[]>([]);
+  const [author, setAuthor] = useState<string>("eric");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [rawParseError, setRawParseError] = useState<string | null>(null);
 
+  // VS Code-style shell state
+  const [sidebarView, setSidebarView] = useState<SidebarView>("explorer");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
+    readBoolStorage(SIDEBAR_COLLAPSED_KEY, false),
+  );
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() =>
+    readNumberStorage(SIDEBAR_WIDTH_KEY, 290, 200, 560),
+  );
+  const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(() =>
+    readBoolStorage(RIGHT_PANEL_KEY, false),
+  );
+  const [problemsOpen, setProblemsOpen] = useState<boolean>(false);
+  const [quickOpenVisible, setQuickOpenVisible] = useState<boolean>(false);
+
+  // Tabs & active view state
+  const [tabs, setTabs] = useState<EditorTabItem[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [sceneViewMode, setSceneViewMode] = useState<EditorSubView>("split");
+  const [entityViewMode, setEntityViewMode] = useState<EditorSubView>("form");
+
+  // Phase 3 state
   const [participants, setParticipants] = useState<ParticipantConfig[]>(DEFAULT_PARTICIPANTS);
   const [activeParticipantId, setActiveParticipantId] = useState<string>("fable");
-  const [showParticipantsModal, setShowParticipantsModal] = useState<boolean>(false);
-  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
-  const [noteDraftTarget, setNoteDraftTarget] = useState<NoteDraftTarget | null>(null);
   const [isGitRepo, setIsGitRepo] = useState<boolean>(false);
   const [diffs, setDiffs] = useState<EntityDiffSummary[]>([]);
   const [loadingDiffs, setLoadingDiffs] = useState<boolean>(false);
   const [lastDeliveries, setLastDeliveries] = useState<WebhookDeliveryResult[]>([]);
   const [lastSummaryNote, setLastSummaryNote] = useState<string>("");
 
-  const [author, setAuthor] = useState<string>("eric");
-  const [viewMode, setViewMode] = useState<ViewMode>("navigator");
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<DetailTab>("form");
-  const [rawParseError, setRawParseError] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Phase 4 state
+  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
+  const [noteDraftTarget, setNoteDraftTarget] = useState<NoteDraftTarget | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const resizingRef = useRef<boolean>(false);
+  const isDesktop = isTauriRuntime();
 
   useEffect(() => {
     void loadParticipants().then((loaded) => {
@@ -188,12 +241,90 @@ export function App() {
     });
   }, []);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed));
+    } catch {
+      // ignore
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+    } catch {
+      // ignore
+    }
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RIGHT_PANEL_KEY, String(rightPanelOpen));
+    } catch {
+      // ignore
+    }
+  }, [rightPanelOpen]);
+
+  // Global VS Code keyboard shortcuts: Ctrl+B (sidebar), Ctrl+P (quick open), Ctrl+J (problems)
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const lower = e.key.toLowerCase();
+      if (lower === "b") {
+        e.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+      } else if (lower === "p") {
+        e.preventDefault();
+        setQuickOpenVisible((prev) => !prev);
+      } else if (lower === "j") {
+        e.preventDefault();
+        setProblemsOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
+
+  // Sidebar resize drag handlers
+  useEffect(() => {
+    function handleMouseMove(e: MouseEvent) {
+      if (!resizingRef.current) return;
+      const nextWidth = Math.min(560, Math.max(200, e.clientX - 44));
+      setSidebarWidth(nextWidth);
+    }
+    function handleMouseUp() {
+      resizingRef.current = false;
+    }
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, []);
+
   const index: StoryIndex | null = useMemo(
     () => (files ? indexStoryFiles(files) : null),
     [files],
   );
   const outline = useMemo(() => (index ? buildStoryOutline(index) : null), [index]);
   const issues = useMemo(() => (index ? validateStoryIndex(index) : []), [index]);
+
+  const issueSummaryByKey = useMemo(() => summarizeEntityIssues(issues), [issues]);
+  const errorCount = useMemo(
+    () => issues.filter((i) => i.severity === "error").length,
+    [issues],
+  );
+  const warningCount = useMemo(
+    () => issues.filter((i) => i.severity === "warning").length,
+    [issues],
+  );
+
+  const allEntities = useMemo(
+    () => (index ? Array.from(index.entitiesByKey.values()) : []),
+    [index],
+  );
 
   const reviewsMap: ReviewsMap = useMemo(
     () => (index?.reviewsFile ? parseReviewsMap(index.reviewsFile.data) : {}),
@@ -248,21 +379,128 @@ export function App() {
     [rawParseError, issues],
   );
 
-  const errorCountByKey = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const issue of issues) {
-      if (issue.entityKey) {
-        counts.set(issue.entityKey, (counts.get(issue.entityKey) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [issues]);
+  const activeTab = useMemo(
+    () => tabs.find((t) => t.id === activeTabId) ?? null,
+    [tabs, activeTabId],
+  );
+
+  const selectedKey = activeTab?.kind === "entity" ? (activeTab.entityKey ?? null) : null;
+  const selectedMarkdownPath =
+    activeTab?.kind === "markdown" ? (activeTab.filePath ?? null) : null;
 
   const selectedEntity: StoryEntity | null =
     selectedKey && index ? (index.entitiesByKey.get(selectedKey) ?? null) : null;
 
+  const selectedMarkdownFile: VirtualFile | null =
+    selectedMarkdownPath && index ? (index.files.get(selectedMarkdownPath) ?? null) : null;
+
+  const dirtyTabIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!index) return set;
+    for (const tab of tabs) {
+      if (tab.kind === "entity" && tab.entityKey) {
+        const entity = index.entitiesByKey.get(tab.entityKey);
+        if (entity && dirtyPaths.has(entity.path)) set.add(tab.id);
+      }
+    }
+    return set;
+  }, [tabs, index, dirtyPaths]);
+
   const activeParticipant =
     participants.find((p) => p.id === activeParticipantId) ?? participants[0];
+
+  // Tab management helpers
+  const openEntityTab = useCallback(
+    (entityKey: string, pin: boolean, sourceIndex?: StoryIndex | null) => {
+      const idx = sourceIndex ?? index;
+      const entity = idx?.entitiesByKey.get(entityKey);
+      if (!entity) return;
+      const tabId = `entity:${entityKey}`;
+
+      setTabs((prev) => {
+        const existing = prev.find((t) => t.id === tabId);
+        if (existing) {
+          if (pin && !existing.pinned) {
+            return prev.map((t) => (t.id === tabId ? { ...t, pinned: true } : t));
+          }
+          return prev;
+        }
+        const nextTab: EditorTabItem = {
+          id: tabId,
+          kind: "entity",
+          entityKey,
+          filePath: entity.path,
+          title: entity.title,
+          pinned: pin,
+        };
+        if (!pin) {
+          const previewIdx = prev.findIndex((t) => !t.pinned);
+          if (previewIdx >= 0) {
+            return prev.map((t, i) => (i === previewIdx ? nextTab : t));
+          }
+        }
+        return [...prev, nextTab];
+      });
+      setActiveTabId(tabId);
+    },
+    [index],
+  );
+
+  const openMarkdownTab = useCallback((filePath: string, pin: boolean) => {
+    const tabId = `md:${filePath}`;
+    const title = filePath.split("/").pop() ?? filePath;
+    setTabs((prev) => {
+      const existing = prev.find((t) => t.id === tabId);
+      if (existing) {
+        if (pin && !existing.pinned) {
+          return prev.map((t) => (t.id === tabId ? { ...t, pinned: true } : t));
+        }
+        return prev;
+      }
+      const nextTab: EditorTabItem = {
+        id: tabId,
+        kind: "markdown",
+        filePath,
+        title,
+        pinned: pin,
+      };
+      if (!pin) {
+        const previewIdx = prev.findIndex((t) => !t.pinned);
+        if (previewIdx >= 0) {
+          return prev.map((t, i) => (i === previewIdx ? nextTab : t));
+        }
+      }
+      return [...prev, nextTab];
+    });
+    setActiveTabId(tabId);
+  }, []);
+
+  const openBoardTab = useCallback(() => {
+    const tabId = "board:scenes";
+    setTabs((prev) => {
+      if (prev.some((t) => t.id === tabId)) return prev;
+      return [...prev, { id: tabId, kind: "board", title: "Scene Board", pinned: true }];
+    });
+    setActiveTabId(tabId);
+  }, []);
+
+  const pinTab = useCallback((tabId: string) => {
+    setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, pinned: true } : t)));
+  }, []);
+
+  const closeTab = useCallback((tabId: string) => {
+    setTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === tabId);
+      if (idx < 0) return prev;
+      const next = prev.filter((t) => t.id !== tabId);
+      setActiveTabId((curr) => {
+        if (curr !== tabId) return curr;
+        if (next.length === 0) return null;
+        return next[Math.min(idx, next.length - 1)].id;
+      });
+      return next;
+    });
+  }, []);
 
   // Recompute field-level & prose diffs whenever unreviewed entities or git status changes
   useEffect(() => {
@@ -333,8 +571,23 @@ export function App() {
     captureEntitySnapshots(loaded.name, toReviewSnapshots(nextIndex));
 
     const first = nextIndex.entitiesByKey.values().next().value;
-    setSelectedKey(first ? first.key : null);
-    setViewMode("navigator");
+    if (first) {
+      const tabId = `entity:${first.key}`;
+      setTabs([
+        {
+          id: tabId,
+          kind: "entity",
+          entityKey: first.key,
+          filePath: first.path,
+          title: first.title,
+          pinned: false,
+        },
+      ]);
+      setActiveTabId(tabId);
+    } else {
+      setTabs([]);
+      setActiveTabId(null);
+    }
 
     if (loaded.handle.mode === "tauri") {
       void isGitRepoAvailable(loaded.handle.rootPath).then(setIsGitRepo);
@@ -367,28 +620,45 @@ export function App() {
     const baseId = parsed ? parsed.baseId : rawId;
     const direct = index.entitiesById.get(baseId);
     if (direct) {
-      setSelectedKey(direct.key);
-      setViewMode("navigator");
+      openEntityTab(direct.key, false);
       return;
     }
     const ownerKey = index.subEntityOwners.get(baseId);
     if (ownerKey && index.entitiesByKey.has(ownerKey)) {
-      setSelectedKey(ownerKey);
-      setViewMode("navigator");
+      openEntityTab(ownerKey, false);
     }
   }
 
   function handleSelectIssue(issue: ValidationIssue) {
     if (!index) return;
     if (issue.entityKey && index.entitiesByKey.has(issue.entityKey)) {
-      setSelectedKey(issue.entityKey);
-      setViewMode("navigator");
+      openEntityTab(issue.entityKey, false);
       return;
     }
     const byPath = index.entitiesByPath.get(issue.entityPath);
     if (byPath) {
-      setSelectedKey(byPath.key);
-      setViewMode("navigator");
+      openEntityTab(byPath.key, false);
+    }
+  }
+
+  function handleCreateStubSheet(targetId: string) {
+    if (!files) return;
+    const effectiveAuthor = author.trim() || "eric";
+    const stubFile = buildStubSheetFile(targetId, effectiveAuthor);
+    if (!stubFile) return;
+
+    pushSnapshot(files, dirtyPaths, pending);
+    const nextFiles = mergeVirtualFiles(files, [stubFile]);
+    const nextDirty = new Set(dirtyPaths);
+    nextDirty.add(stubFile.path);
+    setFiles(nextFiles);
+    setDirtyPaths(nextDirty);
+    setStatusMessage(`Created stub sheet ${stubFile.path}`);
+
+    const nextIndex = indexStoryFiles(nextFiles);
+    const created = nextIndex.entitiesById.get(targetId);
+    if (created) {
+      openEntityTab(created.key, true, nextIndex);
     }
   }
 
@@ -427,8 +697,9 @@ export function App() {
       setDirtyPaths(nextDirty);
       setPending(nextPending);
       setStatusMessage(null);
+      if (activeTabId) pinTab(activeTabId);
     },
-    [files, index, selectedEntity, author, dirtyPaths, pending],
+    [files, index, selectedEntity, author, dirtyPaths, pending, activeTabId, pinTab],
   );
 
   function handleSceneProseChange(sourcePath: string, isExternalFile: boolean, nextProse: string) {
@@ -468,6 +739,7 @@ export function App() {
     setDirtyPaths(nextDirty);
     setPending(nextPending);
     setStatusMessage(null);
+    if (activeTabId) pinTab(activeTabId);
   }
 
   function handleMoveScene(sceneId: string, toChapterId: string | "unplaced", toIndex: number) {
@@ -878,6 +1150,7 @@ export function App() {
   }
 
   const canWriteRepo = Boolean(folderHandle && folderHandle.mode !== "readonly");
+
   const canSave = canWriteRepo && dirtyPaths.size > 0 && !hasParseError;
   const pendingMoveCount =
     persistedPending.items.filter((i) => i.op === "move").length +
@@ -887,117 +1160,137 @@ export function App() {
     pending.items.filter(isNoteChangeItem).length;
   const changesBadgeCount = unreviewed.length + pendingMoveCount + pendingNoteCount;
 
+  function handleSelectActivityView(view: SidebarView) {
+    if (!sidebarCollapsed && sidebarView === view) {
+      setSidebarCollapsed(true);
+    } else {
+      setSidebarView(view);
+      setSidebarCollapsed(false);
+    }
+  }
+
+  const selectedEntityNotes: NoteEntity[] = selectedEntity
+    ? (index?.notesByEntityId.get(selectedEntity.id) ?? [])
+    : [];
+  const selectedOpenNotesCount = selectedEntityNotes.filter((n) => n.status === "open").length;
+  const isScene = selectedEntity?.kind === "scene";
+  const currentViewMode = isScene ? sceneViewMode : entityViewMode;
+
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <span className="topbar-title">Storyboard Editor</span>
-        <button type="button" className="btn" onClick={handleOpenFolder}>
-          Open Story Folder
-        </button>
-        <button
-          type="button"
-          className="btn btn-xs"
-          onClick={() => setShowParticipantsModal(true)}
-        >
-          Participants ({participants.filter((p) => p.enabled).length})
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          style={{ display: "none" }}
-          multiple
-          {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
-          onChange={async (e) => {
-            if (e.target.files) {
-              applyLoadedFolder(await loadFolderFromFileList(e.target.files));
-            }
-          }}
-        />
-        {index && (
-          <>
-            <div className="mode-toggle">
-              <button
-                type="button"
-                className={`btn btn-xs ${viewMode === "navigator" ? "btn-active" : ""}`}
-                onClick={() => setViewMode("navigator")}
-              >
-                Navigator
-              </button>
-              <button
-                type="button"
-                className={`btn btn-xs ${viewMode === "board" ? "btn-active" : ""}`}
-                onClick={() => setViewMode("board")}
-              >
-                Scene Board
-              </button>
-              <button
-                type="button"
-                className={`btn btn-xs ${viewMode === "changes" ? "btn-active" : ""}`}
-                onClick={() => setViewMode("changes")}
-              >
-                Changes ({changesBadgeCount})
-              </button>
-              <button
-                type="button"
-                className={`btn btn-xs ${viewMode === "notes" ? "btn-active" : ""}`}
-                onClick={() => setViewMode("notes")}
-              >
-                Notes ({totalOpenNotes})
-              </button>
-            </div>
-            <label className="author-field" title="Author name written to updated_by on save">
-              <span>Author:</span>
-              <input
-                type="text"
-                className="field-input field-input-xs"
-                value={author}
-                onChange={(e) => setAuthor(e.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="btn btn-xs"
-              disabled={undoStack.length === 0}
-              onClick={handleUndo}
-              title="Undo"
-            >
-              Undo
-            </button>
-            <button
-              type="button"
-              className="btn btn-xs"
-              disabled={redoStack.length === 0}
-              onClick={handleRedo}
-              title="Redo"
-            >
-              Redo
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-xs"
-              disabled={!canSave}
-              onClick={handleSave}
-              title={
-                hasParseError
-                  ? "Fix YAML/JSON parse errors before saving"
-                  : !canWriteRepo
-                    ? "Read-only fallback mode"
-                    : "Save changed files to disk"
+      <header className="titlebar">
+        <div className="titlebar-left">
+          <button
+            type="button"
+            className="icon-btn"
+            title="Toggle Sidebar (Ctrl+B)"
+            aria-label="Toggle Sidebar"
+            onClick={() => setSidebarCollapsed((prev) => !prev)}
+          >
+            ☰
+          </button>
+          <span className="topbar-title">Storyboard Editor</span>
+          <button type="button" className="btn btn-xs btn-ghost" onClick={handleOpenFolder}>
+            Open Folder
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            style={{ display: "none" }}
+            multiple
+            {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+            onChange={async (e) => {
+              if (e.target.files) {
+                applyLoadedFolder(await loadFolderFromFileList(e.target.files));
               }
-            >
-              Save ({dirtyPaths.size})
-            </button>
-          </>
+            }}
+          />
+        </div>
+
+        {index && (
+          <button
+            type="button"
+            className="quick-open-trigger"
+            onClick={() => setQuickOpenVisible(true)}
+            title="Quick Open entity (Ctrl+P)"
+          >
+            <span>⌕ Search entities...</span>
+            <kbd className="kbd">Ctrl+P</kbd>
+          </button>
         )}
-        {repoName && (
-          <span className="topbar-meta">
-            {repoName} · {index ? index.entitiesByKey.size : 0} entities
-            {statusMessage ? ` · ${statusMessage}` : ""}
-          </span>
-        )}
+
+        <div className="titlebar-right">
+          {index && (
+            <>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                onClick={openBoardTab}
+                title="Open Scene Board"
+              >
+                Board
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+                title="Undo"
+                aria-label="Undo"
+              >
+                ↶
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={redoStack.length === 0}
+                onClick={handleRedo}
+                title="Redo"
+                aria-label="Redo"
+              >
+                ↷
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-xs"
+                disabled={!canSave}
+                onClick={handleSave}
+                title={
+                  hasParseError
+                    ? "Fix YAML/JSON parse errors before saving"
+                    : !canWriteRepo
+                      ? "Read-only fallback mode"
+                      : "Save changed files to disk"
+                }
+              >
+                Save{dirtyPaths.size > 0 ? ` (${dirtyPaths.size})` : ""}
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost"
+                onClick={() => {
+                  setSidebarView("changes");
+                  setSidebarCollapsed(false);
+                }}
+                title="Open Changes & Notify Update"
+              >
+                Notify{changesBadgeCount > 0 ? ` (${changesBadgeCount})` : ""}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs btn-ghost ${rightPanelOpen ? "btn-active" : ""}`}
+                onClick={() => setRightPanelOpen((prev) => !prev)}
+                title="Toggle References & Notes panel"
+              >
+                Refs{selectedOpenNotesCount > 0 ? ` (${selectedOpenNotesCount})` : ""}
+              </button>
+            </>
+          )}
+        </div>
       </header>
 
       {loadError && <div className="error-banner">{loadError}</div>}
+      {statusMessage && <div className="status-toast">{statusMessage}</div>}
 
       {!index || !outline ? (
         <div className="welcome">
@@ -1012,231 +1305,422 @@ export function App() {
             </button>
           </div>
         </div>
-      ) : viewMode === "board" ? (
-        <div className="board-shell">
-          <SceneBoard
-            outline={outline}
-            index={index}
-            selectedKey={selectedKey}
-            onSelectEntity={(key) => {
-              setSelectedKey(key);
-              setViewMode("navigator");
-            }}
-            onMoveScene={handleMoveScene}
-          />
-          <ValidationPanel issues={issues} onSelectIssue={handleSelectIssue} />
-        </div>
-      ) : viewMode === "notes" ? (
-        <>
-          <NotesInbox
-            index={index}
-            resolutions={noteResolutions}
-            latestChangeSetId={latestChangeSetId}
-            onNavigateEntity={(entityId, noteId) => {
-              handleNavigateId(entityId);
-              setFocusedNoteId(noteId ?? null);
-              setViewMode("navigator");
-            }}
-            onReplyNote={handleReplyNote}
-            onSetNoteStatus={handleSetNoteStatus}
-            onUpdateAnchorPath={handleUpdateAnchorPath}
-          />
-          <ValidationPanel issues={issues} onSelectIssue={handleSelectIssue} />
-        </>
-      ) : viewMode === "changes" ? (
-        <>
-          <ChangesPanel
-            participants={participants}
-            activeParticipantId={activeParticipantId}
-            onChangeActiveParticipant={setActiveParticipantId}
-            diffs={diffs}
-            loadingDiffs={loadingDiffs}
-            unsavedPending={pending}
-            persistedPending={persistedPending}
-            changeSetLog={changeSetLog}
-            lastDeliveries={lastDeliveries}
-            lastSummaryNote={lastSummaryNote}
-            canWriteRepo={canWriteRepo}
-            isDesktop={isDesktop}
-            isGitRepo={isGitRepo}
-            hasUnsavedEdits={dirtyPaths.size > 0}
-            onSelectEntityId={handleNavigateId}
-            onDiscardUnsaved={handleDiscardAll}
-            onMarkReviewed={handleMarkReviewed}
-            onNotifyUpdate={handleNotifyUpdate}
-            onResendChangeSet={handleResendChangeSet}
-            onCommit={handleCommit}
-            onOpenParticipants={() => setShowParticipantsModal(true)}
-          />
-          <ValidationPanel issues={issues} onSelectIssue={handleSelectIssue} />
-        </>
       ) : (
         <>
-          <div className="main-grid">
-            <aside className="pane">
-              <div className="pane-header">
-                <span>Outline</span>
-                {unreviewed.length > 0 && (
-                  <span
-                    className="badge badge-unrev"
-                    title={`${unreviewed.length} unreviewed for ${activeParticipant?.name ?? activeParticipantId}`}
-                  >
-                    {unreviewed.length} unrev
-                  </span>
-                )}
-              </div>
-              <OutlineTree
-                outline={outline}
-                index={index}
-                selectedKey={selectedKey}
-                errorCountByKey={errorCountByKey}
-                unreviewedEntityIds={unreviewedEntityIds}
-                activeParticipantName={activeParticipant?.name}
-                onSelect={setSelectedKey}
-                onReorderBook={handleReorderBook}
-                onMoveChapter={handleMoveChapter}
-              />
-            </aside>
+          <div className="workbench">
+            <ActivityBar
+              activeView={sidebarView}
+              sidebarCollapsed={sidebarCollapsed}
+              openNotesCount={totalOpenNotes}
+              unreviewedCount={changesBadgeCount}
+              onSelectView={handleSelectActivityView}
+              onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+            />
 
-            <main className="pane">
-              {selectedEntity ? (
-                <>
-                  <div className="detail-header">
-                    <div className="detail-title-row">
-                      <h2 className="detail-title">{selectedEntity.title}</h2>
-                      <span className="pill">{selectedEntity.kind}</span>
-                      {selectedEntity.canonStatus && (
-                        <span className="pill">{selectedEntity.canonStatus}</span>
+            {!sidebarCollapsed && (
+              <>
+                <aside className="sidebar-pane" style={{ width: sidebarWidth }}>
+                  {sidebarView === "explorer" && (
+                    <ExplorerSidebar
+                      outline={outline}
+                      index={index}
+                      selectedKey={selectedKey}
+                      selectedMarkdownPath={selectedMarkdownPath}
+                      issueSummaryByKey={issueSummaryByKey}
+                      unreviewedEntityIds={unreviewedEntityIds}
+                      activeParticipantName={activeParticipant?.name}
+                      onSelectEntity={(key, pin) => openEntityTab(key, pin)}
+                      onSelectMarkdown={(path, pin) => openMarkdownTab(path, pin)}
+                      onOpenBoard={openBoardTab}
+                      onReorderBook={handleReorderBook}
+                      onMoveChapter={handleMoveChapter}
+                    />
+                  )}
+                  {sidebarView === "search" && (
+                    <SearchSidebar
+                      entities={allEntities}
+                      selectedKey={selectedKey}
+                      onSelectEntity={(key, pin) => openEntityTab(key, pin)}
+                    />
+                  )}
+                  {sidebarView === "notes" && (
+                    <div className="sidebar-view">
+                      <div className="sidebar-header">
+                        <span>NOTES</span>
+                        <span className="sidebar-count">{totalOpenNotes} open</span>
+                      </div>
+                      <div className="pane-scroll">
+                        <NotesInbox
+                          index={index}
+                          resolutions={noteResolutions}
+                          latestChangeSetId={latestChangeSetId}
+                          onNavigateEntity={(entityId, noteId) => {
+                            handleNavigateId(entityId);
+                            setFocusedNoteId(noteId ?? null);
+                            setRightPanelOpen(true);
+                          }}
+                          onReplyNote={handleReplyNote}
+                          onSetNoteStatus={handleSetNoteStatus}
+                          onUpdateAnchorPath={handleUpdateAnchorPath}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {sidebarView === "changes" && (
+                    <div className="sidebar-view">
+                      <div className="sidebar-header">
+                        <span>CHANGES &amp; NOTIFY</span>
+                        <span className="sidebar-count">{changesBadgeCount}</span>
+                      </div>
+                      <div className="pane-scroll">
+                        <ChangesPanel
+                          participants={participants}
+                          activeParticipantId={activeParticipantId}
+                          onChangeActiveParticipant={setActiveParticipantId}
+                          diffs={diffs}
+                          loadingDiffs={loadingDiffs}
+                          unsavedPending={pending}
+                          persistedPending={persistedPending}
+                          changeSetLog={changeSetLog}
+                          lastDeliveries={lastDeliveries}
+                          lastSummaryNote={lastSummaryNote}
+                          canWriteRepo={canWriteRepo}
+                          isDesktop={isDesktop}
+                          isGitRepo={isGitRepo}
+                          hasUnsavedEdits={dirtyPaths.size > 0}
+                          onSelectEntityId={handleNavigateId}
+                          onDiscardUnsaved={handleDiscardAll}
+                          onMarkReviewed={handleMarkReviewed}
+                          onNotifyUpdate={handleNotifyUpdate}
+                          onResendChangeSet={handleResendChangeSet}
+                          onCommit={handleCommit}
+                          onOpenParticipants={() => setSidebarView("settings")}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {sidebarView === "settings" && (
+                    <SettingsSidebar
+                      author={author}
+                      onChangeAuthor={setAuthor}
+                      participants={participants}
+                      isDesktop={isDesktop}
+                      onSaveParticipants={handleSaveParticipants}
+                    />
+                  )}
+                </aside>
+                <div
+                  className="sidebar-resizer"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize sidebar"
+                  onMouseDown={() => {
+                    resizingRef.current = true;
+                  }}
+                />
+              </>
+            )}
+
+            <div className="editor-column">
+              <div className="editor-row">
+                <main className="editor-main">
+                  <EditorTabs
+                    tabs={tabs}
+                    activeTabId={activeTabId}
+                    dirtyTabIds={dirtyTabIds}
+                    onSelectTab={setActiveTabId}
+                    onPinTab={pinTab}
+                    onCloseTab={closeTab}
+                  />
+
+                  {activeTab?.kind === "board" ? (
+                    <div className="editor-content">
+                      <SceneBoard
+                        outline={outline}
+                        index={index}
+                        selectedKey={selectedKey}
+                        onSelectEntity={(key) => openEntityTab(key, false)}
+                        onMoveScene={handleMoveScene}
+                      />
+                    </div>
+                  ) : activeTab?.kind === "markdown" && selectedMarkdownFile ? (
+                    <div className="editor-content">
+                      <div className="editor-subbar">
+                        <span className="editor-subbar-title">{selectedMarkdownFile.path}</span>
+                        <span className="pill">markdown (read-only)</span>
+                      </div>
+                      <pre className="markdown-preview">{selectedMarkdownFile.content}</pre>
+                    </div>
+                  ) : selectedEntity ? (
+                    <div className="editor-content">
+                      <div className="editor-subbar">
+                        <div className="editor-subbar-meta">
+                          <strong className="editor-subbar-title">{selectedEntity.title}</strong>
+                          <span className="pill">{selectedEntity.kind}</span>
+                          {selectedEntity.id && (
+                            <span className="pill pill-id">{selectedEntity.id}</span>
+                          )}
+                          {unreviewedEntityIds.has(selectedEntity.id) && (
+                            <span
+                              className="indicator-dot"
+                              title={`Changed since ${activeParticipant?.name ?? activeParticipantId} last reviewed`}
+                            />
+                          )}
+                        </div>
+                        <div className="view-pills">
+                          {isScene ? (
+                            <>
+                              <button
+                                type="button"
+                                className={`view-pill ${currentViewMode === "split" ? "active" : ""}`}
+                                onClick={() => setSceneViewMode("split")}
+                              >
+                                Split
+                              </button>
+                              <button
+                                type="button"
+                                className={`view-pill ${currentViewMode === "prose" ? "active" : ""}`}
+                                onClick={() => setSceneViewMode("prose")}
+                              >
+                                Prose
+                              </button>
+                              <button
+                                type="button"
+                                className={`view-pill ${currentViewMode === "form" ? "active" : ""}`}
+                                onClick={() => setSceneViewMode("form")}
+                              >
+                                Fields
+                              </button>
+                              <button
+                                type="button"
+                                className={`view-pill ${currentViewMode === "raw" ? "active" : ""}`}
+                                onClick={() => setSceneViewMode("raw")}
+                              >
+                                Raw
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className={`view-pill ${currentViewMode === "form" ? "active" : ""}`}
+                                onClick={() => setEntityViewMode("form")}
+                              >
+                                Fields
+                              </button>
+                              {!selectedEntity.isJson && (
+                                <button
+                                  type="button"
+                                  className={`view-pill ${currentViewMode === "prose" ? "active" : ""}`}
+                                  onClick={() => setEntityViewMode("prose")}
+                                >
+                                  Body
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className={`view-pill ${currentViewMode === "raw" ? "active" : ""}`}
+                                onClick={() => setEntityViewMode("raw")}
+                              >
+                                Raw
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {isScene && currentViewMode === "split" && (
+                        <div className="scene-split">
+                          <div className="scene-split-prose">
+                            <ProsePane
+                              entity={selectedEntity}
+                              index={index}
+                              proseNotes={selectedEntityNotes.filter((n) =>
+                                n.anchors.some(
+                                  (a) => a.entity_id === selectedEntity.id && a.field_path === "body",
+                                ),
+                              )}
+                              resolutions={noteResolutions}
+                              onNavigateId={handleNavigateId}
+                              onChangeSceneProse={handleSceneProseChange}
+                              onChangeEntityBody={(nextBody) =>
+                                handleEntityEdit(selectedEntity.data, nextBody)
+                              }
+                              onAddProseNote={(quote) => {
+                                setNoteDraftTarget({
+                                  entityId: selectedEntity.id,
+                                  fieldPath: "body",
+                                  quote,
+                                });
+                                setRightPanelOpen(true);
+                              }}
+                              onSelectNote={(noteId) => {
+                                setFocusedNoteId(noteId);
+                                setRightPanelOpen(true);
+                              }}
+                            />
+                          </div>
+                          <div className="scene-split-form">
+                            <EntityForm
+                              entity={selectedEntity}
+                              index={index}
+                              issues={issues}
+                              entityNotes={selectedEntityNotes}
+                              onNavigateId={handleNavigateId}
+                              onChangeData={(nextData) => handleEntityEdit(nextData)}
+                              onAddFieldNote={(fieldPath) => {
+                                setNoteDraftTarget({ entityId: selectedEntity.id, fieldPath });
+                                setRightPanelOpen(true);
+                              }}
+                              onSelectNote={(noteId) => {
+                                setFocusedNoteId(noteId);
+                                setRightPanelOpen(true);
+                              }}
+                            />
+                          </div>
+                        </div>
                       )}
-                      {selectedEntity.id && (
-                        <span className="pill pill-id">{selectedEntity.id}</span>
+
+                      {currentViewMode === "prose" && (
+                        <ProsePane
+                          entity={selectedEntity}
+                          index={index}
+                          proseNotes={selectedEntityNotes.filter((n) =>
+                            n.anchors.some(
+                              (a) => a.entity_id === selectedEntity.id && a.field_path === "body",
+                            ),
+                          )}
+                          resolutions={noteResolutions}
+                          onNavigateId={handleNavigateId}
+                          onChangeSceneProse={handleSceneProseChange}
+                          onChangeEntityBody={(nextBody) =>
+                            handleEntityEdit(selectedEntity.data, nextBody)
+                          }
+                          onAddProseNote={(quote) => {
+                            setNoteDraftTarget({
+                              entityId: selectedEntity.id,
+                              fieldPath: "body",
+                              quote,
+                            });
+                            setRightPanelOpen(true);
+                          }}
+                          onSelectNote={(noteId) => {
+                            setFocusedNoteId(noteId);
+                            setRightPanelOpen(true);
+                          }}
+                        />
                       )}
-                      {dirtyPaths.has(selectedEntity.path) && (
-                        <span className="pill pill-dirty">modified</span>
+
+                      {currentViewMode === "form" && (
+                        <EntityForm
+                          entity={selectedEntity}
+                          index={index}
+                          issues={issues}
+                          entityNotes={selectedEntityNotes}
+                          onNavigateId={handleNavigateId}
+                          onChangeData={(nextData) => handleEntityEdit(nextData)}
+                          onAddFieldNote={(fieldPath) => {
+                            setNoteDraftTarget({ entityId: selectedEntity.id, fieldPath });
+                            setRightPanelOpen(true);
+                          }}
+                          onSelectNote={(noteId) => {
+                            setFocusedNoteId(noteId);
+                            setRightPanelOpen(true);
+                          }}
+                        />
                       )}
-                      {unreviewedEntityIds.has(selectedEntity.id) && (
-                        <span className="pill pill-unrev">
-                          unreviewed ({activeParticipant?.name ?? activeParticipantId})
-                        </span>
+
+                      {currentViewMode === "raw" && (
+                        <RawView
+                          entity={selectedEntity}
+                          onApplyRaw={(nextData, nextBody) => handleEntityEdit(nextData, nextBody)}
+                          onParseErrorChange={setRawParseError}
+                        />
                       )}
                     </div>
-                    <div className="detail-path">{selectedEntity.path}</div>
-                  </div>
+                  ) : (
+                    <div className="empty-state">
+                      Select an entity from the Explorer or press Ctrl+P to Quick Open.
+                    </div>
+                  )}
+                </main>
 
-                  <div className="tabs">
-                    <button
-                      type="button"
-                      className={`tab ${activeTab === "form" ? "active" : ""}`}
-                      onClick={() => setActiveTab("form")}
-                    >
-                      Form
-                    </button>
-                    <button
-                      type="button"
-                      className={`tab ${activeTab === "prose" ? "active" : ""}`}
-                      onClick={() => setActiveTab("prose")}
-                    >
-                      Prose
-                    </button>
-                    <button
-                      type="button"
-                      className={`tab ${activeTab === "raw" ? "active" : ""}`}
-                      onClick={() => setActiveTab("raw")}
-                    >
-                      Raw YAML / JSON
-                    </button>
-                  </div>
+                {rightPanelOpen && (
+                  <aside className="right-pane">
+                    <div className="sidebar-header">
+                      <span>REFERENCES &amp; NOTES</span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="Hide References & Notes"
+                        onClick={() => setRightPanelOpen(false)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    {selectedEntity ? (
+                      <ReferencesPanel
+                        entity={selectedEntity}
+                        index={index}
+                        onSelectKey={(key) => openEntityTab(key, false)}
+                        onNavigateId={handleNavigateId}
+                      >
+                        <NotesPanel
+                          entity={selectedEntity}
+                          notes={selectedEntityNotes}
+                          resolutions={noteResolutions}
+                          author={author}
+                          latestChangeSetId={latestChangeSetId}
+                          focusedNoteId={focusedNoteId}
+                          draftTarget={noteDraftTarget}
+                          onClearDraftTarget={() => setNoteDraftTarget(null)}
+                          onCreateNote={handleCreateNote}
+                          onReplyNote={handleReplyNote}
+                          onSetNoteStatus={handleSetNoteStatus}
+                          onUpdateAnchorPath={handleUpdateAnchorPath}
+                        />
+                      </ReferencesPanel>
+                    ) : (
+                      <div className="empty-state">No entity selected.</div>
+                    )}
+                  </aside>
+                )}
+              </div>
 
-                  {activeTab === "form" && (
-                    <EntityForm
-                      entity={selectedEntity}
-                      index={index}
-                      issues={issues}
-                      entityNotes={index.notesByEntityId.get(selectedEntity.id) ?? []}
-                      onNavigateId={handleNavigateId}
-                      onChangeData={(nextData) => handleEntityEdit(nextData)}
-                      onAddFieldNote={(fieldPath) =>
-                        setNoteDraftTarget({ entityId: selectedEntity.id, fieldPath })
-                      }
-                      onSelectNote={(noteId) => setFocusedNoteId(noteId)}
-                    />
-                  )}
-                  {activeTab === "prose" && (
-                    <ProsePane
-                      entity={selectedEntity}
-                      index={index}
-                      proseNotes={(index.notesByEntityId.get(selectedEntity.id) ?? []).filter((n) =>
-                        n.anchors.some(
-                          (a) => a.entity_id === selectedEntity.id && a.field_path === "body",
-                        ),
-                      )}
-                      resolutions={noteResolutions}
-                      onNavigateId={handleNavigateId}
-                      onChangeSceneProse={handleSceneProseChange}
-                      onChangeEntityBody={(nextBody) => handleEntityEdit(selectedEntity.data, nextBody)}
-                      onAddProseNote={(quote) =>
-                        setNoteDraftTarget({
-                          entityId: selectedEntity.id,
-                          fieldPath: "body",
-                          quote,
-                        })
-                      }
-                      onSelectNote={(noteId) => setFocusedNoteId(noteId)}
-                    />
-                  )}
-                  {activeTab === "raw" && (
-                    <RawView
-                      entity={selectedEntity}
-                      onApplyRaw={(nextData, nextBody) => handleEntityEdit(nextData, nextBody)}
-                      onParseErrorChange={setRawParseError}
-                    />
-                  )}
-                </>
-              ) : (
-                <div className="empty-state">Select an entity from the outline.</div>
+              {problemsOpen && (
+                <ProblemsPanel
+                  issues={issues}
+                  onSelectIssue={handleSelectIssue}
+                  onCreateSheet={handleCreateStubSheet}
+                  onClose={() => setProblemsOpen(false)}
+                />
               )}
-            </main>
-
-            <aside className="pane">
-              <div className="pane-header">References &amp; Notes</div>
-              {selectedEntity ? (
-                <ReferencesPanel
-                  entity={selectedEntity}
-                  index={index}
-                  onSelectKey={setSelectedKey}
-                  onNavigateId={handleNavigateId}
-                >
-                  <NotesPanel
-                    entity={selectedEntity}
-                    notes={index.notesByEntityId.get(selectedEntity.id) ?? []}
-                    resolutions={noteResolutions}
-                    author={author}
-                    latestChangeSetId={latestChangeSetId}
-                    focusedNoteId={focusedNoteId}
-                    draftTarget={noteDraftTarget}
-                    onClearDraftTarget={() => setNoteDraftTarget(null)}
-                    onCreateNote={handleCreateNote}
-                    onReplyNote={handleReplyNote}
-                    onSetNoteStatus={handleSetNoteStatus}
-                    onUpdateAnchorPath={handleUpdateAnchorPath}
-                  />
-                </ReferencesPanel>
-              ) : (
-                <div className="empty-state">No entity selected.</div>
-              )}
-            </aside>
+            </div>
           </div>
 
-          <ValidationPanel issues={issues} onSelectIssue={handleSelectIssue} />
+          <StatusBar
+            repoName={repoName || null}
+            errorCount={errorCount}
+            warningCount={warningCount}
+            dirtyCount={dirtyPaths.size}
+            problemsOpen={problemsOpen}
+            sidebarCollapsed={sidebarCollapsed}
+            rightPanelOpen={rightPanelOpen}
+            activePath={selectedEntity?.path ?? selectedMarkdownFile?.path ?? null}
+            activeKind={selectedEntity?.kind ?? (selectedMarkdownFile ? "markdown" : null)}
+            onToggleProblems={() => setProblemsOpen((prev) => !prev)}
+            onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
+            onToggleRightPanel={() => setRightPanelOpen((prev) => !prev)}
+            onOpenQuickOpen={() => setQuickOpenVisible(true)}
+          />
         </>
       )}
 
-      {showParticipantsModal && (
-        <ParticipantsSettings
-          participants={participants}
-          isDesktop={isDesktop}
-          onSave={handleSaveParticipants}
-          onClose={() => setShowParticipantsModal(false)}
+      {quickOpenVisible && index && (
+        <QuickOpenModal
+          entities={allEntities}
+          onSelectEntity={(key, pin) => openEntityTab(key, pin)}
+          onClose={() => setQuickOpenVisible(false)}
         />
       )}
     </div>
