@@ -293,6 +293,24 @@ export function App() {
     }
   }, [rightPanelOpen]);
 
+  // The shortcut listener is registered once, so it reads the latest undo/redo through a ref.
+  const splitRef = useRef<HTMLDivElement | null>(null);
+  const [splitNarrow, setSplitNarrow] = useState(false);
+  const [splitFieldsOpen, setSplitFieldsOpen] = useState(false);
+
+  // Split view collapses its fields column when the panel itself (not the window) is narrow.
+  useEffect(() => {
+    const element = splitRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setSplitNarrow(entry.contentRect.width < 720);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  });
+
+  const undoRedoRef = useRef({ undo: () => {}, redo: () => {} });
+
   // Global VS Code keyboard shortcuts: Ctrl+B (sidebar), Ctrl+P (quick open), Ctrl+J (problems)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -308,6 +326,13 @@ export function App() {
       } else if (lower === "j") {
         e.preventDefault();
         setProblemsOpen((prev) => !prev);
+      } else if (lower === "z" || lower === "y") {
+        const target = e.target as HTMLElement | null;
+        // Leave native text undo alone inside inputs, textareas and contenteditable.
+        if (target?.closest("input, textarea, [contenteditable=''], [contenteditable='true']")) return;
+        e.preventDefault();
+        if (lower === "y" || e.shiftKey) undoRedoRef.current.redo();
+        else undoRedoRef.current.undo();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
@@ -897,6 +922,7 @@ export function App() {
     setDirtyPaths(new Set(next.dirtyPaths));
     setPending(next.pending);
   }
+  undoRedoRef.current = { undo: handleUndo, redo: handleRedo };
 
   function handleDiscardAll() {
     setFiles(savedFiles);
@@ -1561,7 +1587,24 @@ export function App() {
                       </div>
 
                       {isScene && currentViewMode === "split" && (
-                        <div className="scene-split">
+                        <div
+                          className={
+                            "scene-split" +
+                            (splitNarrow ? " scene-split-narrow" : "") +
+                            (splitNarrow && splitFieldsOpen ? " scene-split-fields-open" : "")
+                          }
+                          ref={splitRef}
+                        >
+                          {splitNarrow && (
+                            <button
+                              type="button"
+                              className="scene-split-fields-toggle"
+                              aria-expanded={splitFieldsOpen}
+                              onClick={() => setSplitFieldsOpen((prev) => !prev)}
+                            >
+                              {splitFieldsOpen ? "Hide fields" : "Show fields"}
+                            </button>
+                          )}
                           <div className="scene-split-prose">
                             <ProsePane
                               entity={selectedEntity}

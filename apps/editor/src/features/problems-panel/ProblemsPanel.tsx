@@ -148,6 +148,10 @@ export function ProblemsPanel({
           </div>
         )}
 
+        {showFiles && issues.length > 0 && grouped.fileGroups.length === 0 && (
+          <div className="problems-empty">No file or schema issues.</div>
+        )}
+
         {showFiles && grouped.fileGroups.length > 0 && (
           <div className="problems-section">
             <div className="problems-section-title">

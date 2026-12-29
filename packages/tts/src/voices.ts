@@ -19,6 +19,14 @@ export const KOKORO_BACKEND_MODELS = {
   },
 } as const;
 export const KOKORO_MODEL_SIZE_MB = 92;
+export const KOKORO_WEBGPU_MODEL_SIZE_MB = 320;
+
+/** Download size label for the selected engine; Auto may fetch either model. */
+export function kokoroModelSizeLabel(backend: TtsSettings["backend"]): string {
+  if (backend === "wasm") return "~" + KOKORO_MODEL_SIZE_MB + " MB";
+  if (backend === "webgpu") return "~" + KOKORO_WEBGPU_MODEL_SIZE_MB + " MB";
+  return "~" + KOKORO_WEBGPU_MODEL_SIZE_MB + " MB on WebGPU, ~" + KOKORO_MODEL_SIZE_MB + " MB on WASM";
+}
 export const KOKORO_SAMPLE_RATE = 24_000;
 
 export const DEFAULT_NARRATOR_VOICE = "am_michael";

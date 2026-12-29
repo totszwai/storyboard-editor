@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ParticipantConfig } from "@storyboard-editor/changes";
 import {
   DEFAULT_TTS_SETTINGS,
-  KOKORO_MODEL_SIZE_MB,
+  kokoroModelSizeLabel,
   KOKORO_VOICES,
   TTS_SPEED_OPTIONS,
   type TtsSettings,
@@ -229,7 +229,7 @@ export function SettingsSidebar({
 
           {previewState.progress.status === "downloading" && (
             <div className="read-aloud-progress">
-              Downloading voice model (~{KOKORO_MODEL_SIZE_MB} MB)…
+              Downloading voice model ({kokoroModelSizeLabel(ttsSettings.backend)})…
               {previewState.progress.percent !== undefined
                 ? ` ${previewState.progress.percent}%`
                 : ""}
@@ -240,7 +240,7 @@ export function SettingsSidebar({
           )}
 
           <p className="settings-hint">
-            Runs 100% locally via Kokoro-82M (WebGPU when available, WASM fallback). Model downloads once (~{KOKORO_MODEL_SIZE_MB} MB) and stays cached.
+            Runs 100% locally via Kokoro-82M (WebGPU when available, WASM fallback). Model downloads once ({kokoroModelSizeLabel(ttsSettings.backend)}) and stays cached.
           </p>
 
           {castCharIds.length > 0 && (
