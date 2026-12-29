@@ -27,6 +27,10 @@ function sanitizeAnchors(anchors: NoteAnchor[]): NoteAnchor[] {
     entity_id: anchor.entity_id,
     ...(anchor.field_path ? { field_path: anchor.field_path } : {}),
     ...(anchor.quote ? { quote: anchor.quote } : {}),
+    ...(anchor.start !== undefined ? { start: anchor.start } : {}),
+    ...(anchor.end !== undefined ? { end: anchor.end } : {}),
+    ...(anchor.prefix !== undefined ? { prefix: anchor.prefix } : {}),
+    ...(anchor.suffix !== undefined ? { suffix: anchor.suffix } : {}),
   }));
 }
 
@@ -50,6 +54,13 @@ export function createNote(
     kind: input.kind,
     status: "open",
     replies: [],
+    ...(input.suggestion
+      ? {
+          proposed_text: input.suggestion.proposed_text,
+          reason: input.suggestion.reason,
+          ...(input.suggestion.severity ? { severity: input.suggestion.severity } : {}),
+        }
+      : {}),
   };
   assertValidNoteData(data);
 
@@ -117,8 +128,14 @@ export function setNoteStatus(
 
   if (status === "resolved" && options.resolvedByChangeSet) {
     nextData.resolved_by_change_set = options.resolvedByChangeSet;
+  }
+  if (status === "resolved") {
+    if (options.resolution) nextData.resolution = options.resolution;
+    if (options.resolvedBy) nextData.resolved_by = options.resolvedBy;
   } else if (status === "open") {
     delete nextData.resolved_by_change_set;
+    delete nextData.resolution;
+    delete nextData.resolved_by;
   }
   assertValidNoteData(nextData);
 

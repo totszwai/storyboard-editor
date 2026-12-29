@@ -37,6 +37,15 @@ export function registerListNotesTool(server: McpServer, ctx: StoryRepoContext):
             ? { resolved_by_change_set: note.resolved_by_change_set }
             : {}),
           body: note.body.trim(),
+          ...(note.kind === "suggestion"
+            ? {
+                proposed_text: note.data.proposed_text,
+                reason: note.data.reason,
+                ...(note.data.severity ? { severity: note.data.severity } : {}),
+                ...(note.data.resolution ? { resolution: note.data.resolution } : {}),
+                ...(note.data.resolved_by ? { resolved_by: note.data.resolved_by } : {}),
+              }
+            : {}),
         })),
       });
     },

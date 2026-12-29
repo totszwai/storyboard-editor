@@ -26,6 +26,10 @@ function readAnchors(data: Record<string, unknown>): NoteAnchor[] {
       entity_id: obj.entity_id,
       ...(typeof obj.field_path === "string" ? { field_path: obj.field_path } : {}),
       ...(typeof obj.quote === "string" ? { quote: obj.quote } : {}),
+      ...(typeof obj.start === "number" ? { start: obj.start } : {}),
+      ...(typeof obj.end === "number" ? { end: obj.end } : {}),
+      ...(typeof obj.prefix === "string" ? { prefix: obj.prefix } : {}),
+      ...(typeof obj.suffix === "string" ? { suffix: obj.suffix } : {}),
     });
   }
   return anchors;

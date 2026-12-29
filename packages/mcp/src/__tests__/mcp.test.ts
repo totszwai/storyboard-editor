@@ -518,8 +518,8 @@ describe("@storyboard-editor/mcp", () => {
 
       const editor = await connectHttp(http.url, fullToken);
       const editorTools = (await editor.listTools()).tools.map((t) => t.name);
-      expect(editorTools).toHaveLength(reviewTools.length + 4);
-      for (const name of [...reviewTools, "edit_body", "edit_field", "move_scene", "create_entity"]) {
+      expect(editorTools).toHaveLength(reviewTools.length + 5);
+      for (const name of [...reviewTools, "edit_body", "edit_field", "move_scene", "create_entity", "accept_suggestion"]) {
         expect(editorTools).toContain(name);
       }
       await editor.close();
@@ -534,6 +534,121 @@ describe("@storyboard-editor/mcp", () => {
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
       });
       expect(wrong.status).toBe(401);
+    } finally {
+      await http.close();
+    }
+  });
+
+
+  it("adds suggestion notes for reviewers, accepts them as author, and rejects via resolve_note", async () => {
+    const repo = createTempRepo();
+    const ctx = new StoryRepoContext({ repoRoot: repo });
+    const fullToken = "full-access-token";
+    const reviewToken = "review-only-token";
+    const http = await startHttpServer({ ctx, host: "127.0.0.1", port: 0, token: fullToken, reviewToken });
+    const scenePath = join(repo, "chapters", "sluice-gate", "scenes", "overflow-grate.md");
+    try {
+      const reviewer = await connectHttp(http.url, reviewToken);
+      const missing = await reviewer.callTool({
+        name: "add_note",
+        arguments: {
+          anchors: [{ entity_id: "scene:overflow-grate", field_path: "body", quote: "text that is not there" }],
+          kind: "suggestion",
+          body: "Nope.",
+          author: "muse",
+          proposed_text: "x",
+          reason: "typo",
+        },
+      });
+      expect(missing.isError).toBe(true);
+      expect(parseToolJson(missing).code).toBe("QUOTE_NOT_FOUND");
+
+      const added = await reviewer.callTool({
+        name: "add_note",
+        arguments: {
+          anchors: [{ entity_id: "scene:overflow-grate", field_path: "body", quote: "iron grate" }],
+          kind: "suggestion",
+          body: "Capitalize? No: use a stronger verb.",
+          author: "muse",
+          proposed_text: "iron screen",
+          reason: "clarity",
+          severity: "low",
+        },
+      });
+      expect(added.isError).toBeFalsy();
+      const addedData = parseToolJson(added);
+      const noteId = String(addedData.id);
+      const noteRaw = readFileSync(join(repo, String(addedData.file_path)), "utf8");
+      expect(noteRaw).toContain("kind: suggestion");
+      expect(noteRaw).toContain("proposed_text: iron screen");
+      expect(noteRaw).toContain("start:");
+
+      const before = snapshotRepo(repo);
+      const denied = await reviewer.callTool({
+        name: "accept_suggestion",
+        arguments: { note_id: noteId, author: "muse" },
+      });
+      expect(denied.isError).toBe(true);
+      expect(parseToolJson(denied).code).toBe("PERMISSION_DENIED");
+      expect(snapshotRepo(repo)).toEqual(before);
+      await reviewer.close();
+
+      const editor = await connectHttp(http.url, fullToken);
+      const accepted = await editor.callTool({
+        name: "accept_suggestion",
+        arguments: { note_id: noteId, author: "eric" },
+      });
+      expect(accepted.isError).toBeFalsy();
+      expect(parseToolJson(accepted).resolution).toBe("accepted");
+      expect(readFileSync(scenePath, "utf8")).toContain("The iron screen groaned against the tide.");
+      const resolvedRaw = readFileSync(join(repo, String(addedData.file_path)), "utf8");
+      expect(resolvedRaw).toContain("status: resolved");
+      expect(resolvedRaw).toContain("resolution: accepted");
+      expect(resolvedRaw).toContain("resolved_by: eric");
+      const pendingRaw = readFileSync(join(repo, PENDING_FILE_PATH), "utf8");
+      expect(pendingRaw).toContain("suggested by muse");
+
+      const second = await editor.callTool({
+        name: "add_note",
+        arguments: {
+          anchors: [{ entity_id: "scene:overflow-grate", quote: "against the tide" }],
+          kind: "suggestion",
+          body: "Keep it.",
+          author: "muse",
+          proposed_text: "against the swell",
+          reason: "voice",
+        },
+      });
+      const secondId = String(parseToolJson(second).id);
+      const rejected = await editor.callTool({
+        name: "resolve_note",
+        arguments: { note_id: secondId, status: "resolved", author: "eric", resolution: "rejected" },
+      });
+      expect(rejected.isError).toBeFalsy();
+      expect(parseToolJson(rejected).resolution).toBe("rejected");
+      expect(readFileSync(scenePath, "utf8")).toContain("against the tide");
+
+      const stale = await editor.callTool({
+        name: "add_note",
+        arguments: {
+          anchors: [{ entity_id: "scene:overflow-grate", quote: "iron screen" }],
+          kind: "suggestion",
+          body: "Again.",
+          author: "muse",
+          proposed_text: "iron grate",
+          reason: "continuity",
+        },
+      });
+      const staleId = String(parseToolJson(stale).id);
+      writeFileSync(scenePath, readFileSync(scenePath, "utf8").replace("iron screen", "iron mesh"), "utf8");
+      const staleAccept = await editor.callTool({
+        name: "accept_suggestion",
+        arguments: { note_id: staleId, author: "eric" },
+      });
+      expect(staleAccept.isError).toBe(true);
+      expect(parseToolJson(staleAccept).code).toBe("SUGGESTION_STALE");
+      expect(readFileSync(scenePath, "utf8")).toContain("iron mesh");
+      await editor.close();
     } finally {
       await http.close();
     }

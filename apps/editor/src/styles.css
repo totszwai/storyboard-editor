@@ -2475,3 +2475,60 @@ html, body, #root {
   flex: 1;
   min-width: 0;
 }
+
+.prose-mark-suggestion {
+  background: rgba(120, 170, 255, 0.28);
+  border-bottom: 2px dashed rgba(90, 140, 240, 0.9);
+}
+
+.prose-mark-suggestion-active {
+  background: rgba(120, 170, 255, 0.48);
+}
+
+.badge-suggestion {
+  background: rgba(120, 170, 255, 0.25);
+}
+
+.suggestion-review {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.suggestion-card {
+  border: 1px solid var(--border, #3a3f4b);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.suggestion-card-meta,
+.suggestion-actions,
+.notes-suggestions-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.notes-suggestions-filter {
+  padding: 6px 8px;
+}
+
+.suggestion-original {
+  color: #e06c75;
+}
+
+.suggestion-proposed {
+  color: #7ec699;
+  text-decoration: none;
+}
+
+.suggestion-body,
+.suggestion-diff {
+  white-space: pre-wrap;
+}

@@ -48,6 +48,15 @@ export function isNoteChangeItem(item: ChangeItem): item is EditChangeItem {
   );
 }
 
+/** Edit items that carry attribution (accepted suggestions) are persisted so it survives a save. */
+export function isAttributedEditItem(item: ChangeItem): item is EditChangeItem {
+  return !isMoveChangeItem(item) && !(item.entity_id.startsWith("note:") && item.field_path.startsWith("notes/")) && Boolean(item.note);
+}
+
+function attributedKey(item: EditChangeItem): string {
+  return [item.entity_id, item.field_path].join("|");
+}
+
 function moveKey(item: MoveChangeItem): string {
   return [
     item.entity_id,
@@ -72,11 +81,13 @@ export function mergePendingMoves(
 ): PendingChangesState {
   const seenMoves = new Set<string>();
   const seenNotes = new Set<string>();
+  const seenAttributed = new Set<string>();
   const items: ChangeItem[] = [];
 
   for (const item of persisted.items) {
     if (isMoveChangeItem(item)) seenMoves.add(moveKey(item));
     if (isNoteChangeItem(item)) seenNotes.add(noteItemKey(item));
+    if (isAttributedEditItem(item)) seenAttributed.add(attributedKey(item));
     items.push(item);
   }
 
@@ -92,6 +103,13 @@ export function mergePendingMoves(
       const key = noteItemKey(item);
       if (seenNotes.has(key)) continue;
       seenNotes.add(key);
+      items.push(item);
+      continue;
+    }
+    if (isAttributedEditItem(item)) {
+      const key = attributedKey(item);
+      if (seenAttributed.has(key)) continue;
+      seenAttributed.add(key);
       items.push(item);
     }
   }

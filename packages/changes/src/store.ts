@@ -1,6 +1,6 @@
 import { createSchemaValidator, type SchemaValidationIssue } from "@storyboard-editor/schema";
 import { deepEqual, diffEntityFields } from "./diff.js";
-import { isNoteChangeItem } from "./pending.js";
+import { isAttributedEditItem, isNoteChangeItem } from "./pending.js";
 import { formatChangeSetId } from "./webhook.js";
 import type {
   ChangeItem,
@@ -26,6 +26,8 @@ export interface RecordEntityEditParams {
   newRevision: number;
   author: string;
   timestamp?: string;
+  /** Optional attribution kept on the change, e.g. "suggested by muse". */
+  note?: string;
 }
 
 export function recordEntityEdit(
@@ -69,6 +71,7 @@ export function recordEntityEdit(
           new_revision: params.newRevision,
           author: params.author,
           timestamp,
+          ...(params.note ? { note: params.note } : {}),
         };
       }
       continue;
@@ -85,6 +88,7 @@ export function recordEntityEdit(
       after: delta.after,
       author: params.author,
       timestamp,
+      ...(params.note ? { note: params.note } : {}),
     });
   }
 
@@ -313,6 +317,18 @@ export function buildChangeSetFromDiffs(
     } else if (isNoteChangeItem(item)) {
       noteItems.push(item);
     }
+  }
+
+  // Carry attribution (e.g. accepted suggestions) onto the diff-derived edit.
+  for (const item of pending.items) {
+    if (!isAttributedEditItem(item)) continue;
+    const target = items.find(
+      (candidate): candidate is EditChangeItem =>
+        candidate.op !== "move" &&
+        candidate.entity_id === item.entity_id &&
+        candidate.field_path === item.field_path,
+    );
+    if (target && !target.note) target.note = item.note;
   }
 
   const basePayload = buildChangeSet(

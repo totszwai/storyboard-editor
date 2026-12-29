@@ -147,7 +147,7 @@ export function NotesPanel({
               value={kind}
               onChange={(e) => setKind(e.target.value as NoteKind)}
             >
-              {NOTE_KINDS.map((k) => (
+              {NOTE_KINDS.filter((k) => k !== "suggestion").map((k) => (
                 <option key={k} value={k}>
                   {k}
                 </option>

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import type { NoteEntity, StoryIndex } from "@storyboard-editor/repo";
+import { SuggestionCard } from "../prose-pane/SuggestionCard.js";
 import {
+  evaluateSuggestion,
   NOTE_KINDS,
   type NoteAnchorResolution,
   type NoteStatus,
@@ -14,6 +16,8 @@ export interface NotesInboxProps {
   onReplyNote: (note: NoteEntity, body: string) => void;
   onSetNoteStatus: (note: NoteEntity, status: NoteStatus, resolvedByChangeSet?: string) => void;
   onUpdateAnchorPath: (note: NoteEntity, anchorIndex: number, nextFieldPath: string) => void;
+  onAcceptSuggestion?: (note: NoteEntity) => void;
+  onRejectSuggestion?: (note: NoteEntity, reply?: string) => void;
 }
 
 function formatShortTime(iso: string): string {
@@ -29,7 +33,10 @@ export function NotesInbox({
   onReplyNote,
   onSetNoteStatus,
   onUpdateAnchorPath,
+  onAcceptSuggestion,
+  onRejectSuggestion,
 }: NotesInboxProps) {
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("open");
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [authorFilter, setAuthorFilter] = useState<string>("all");
@@ -58,10 +65,25 @@ export function NotesInbox({
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [index.notes, index.entitiesById]);
 
+  const openSuggestionsByPassage = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const note of index.notes) {
+      if (note.kind !== "suggestion" || note.status !== "open") continue;
+      const entityId = note.anchors[0]?.entity_id ?? "unknown";
+      const entity = index.entitiesById.get(entityId);
+      const entry = counts.get(entityId) ?? { label: entity ? entity.title : entityId, count: 0 };
+      entry.count += 1;
+      counts.set(entityId, entry);
+    }
+    return Array.from(counts.entries()).sort((a, b) => a[1].label.localeCompare(b[1].label));
+  }, [index.notes, index.entitiesById]);
+  const openSuggestionCount = openSuggestionsByPassage.reduce((sum, [, entry]) => sum + entry.count, 0);
+
   const filteredNotes = useMemo(() => {
     return index.notes
       .filter((note) => {
         const res = resolutions.get(note.id);
+        if (showSuggestions && note.kind !== "suggestion") return false;
         if (statusFilter === "orphaned") {
           if (!res?.isOrphaned) return false;
         } else if (statusFilter !== "all" && note.status !== statusFilter) {
@@ -75,7 +97,7 @@ export function NotesInbox({
         return true;
       })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  }, [index.notes, resolutions, statusFilter, kindFilter, authorFilter, entityFilter]);
+  }, [index.notes, resolutions, statusFilter, kindFilter, authorFilter, entityFilter, showSuggestions]);
 
   function handleSubmitReply(note: NoteEntity) {
     const text = (replyDrafts[note.id] ?? "").trim();
@@ -162,6 +184,29 @@ export function NotesInbox({
         )}
       </div>
 
+      <div className="notes-suggestions-filter">
+        <button
+          type="button"
+          className={"btn btn-xs" + (showSuggestions ? " btn-active" : "")}
+          aria-pressed={showSuggestions}
+          onClick={() => setShowSuggestions((prev) => !prev)}
+        >
+          Suggestions ({openSuggestionCount} open)
+        </button>
+        {showSuggestions &&
+          openSuggestionsByPassage.map(([entityId, entry]) => (
+            <button
+              key={entityId}
+              type="button"
+              className="chip"
+              onClick={() => onNavigateEntity(entityId)}
+              title={entityId}
+            >
+              {entry.label}: {entry.count}
+            </button>
+          ))}
+      </div>
+
       <div className="notes-inbox-list">
         {filteredNotes.length === 0 ? (
           <div className="empty-state">No notes match the current filters.</div>
@@ -232,7 +277,30 @@ export function NotesInbox({
                   })}
                 </div>
 
-                <div className="note-body">{note.body.trim()}</div>
+                {note.kind === "suggestion" ? (
+                  (() => {
+                    const state = evaluateSuggestion(note, index);
+                    const isStale = note.status === "open" && state.match.status === "stale";
+                    return (
+                      <SuggestionCard
+                        note={note}
+                        quote={note.anchors.find((a) => a.quote)?.quote ?? ""}
+                        isStale={isStale}
+                        staleReason={state.match.status === "stale" ? state.match.reason : undefined}
+                        onAccept={(n) => onAcceptSuggestion?.(n)}
+                        onReject={(n, reply) => onRejectSuggestion?.(n, reply)}
+                      />
+                    );
+                  })()
+                ) : (
+                  <div className="note-body">{note.body.trim()}</div>
+                )}
+                {note.kind === "suggestion" && typeof note.data.resolution === "string" && (
+                  <div className="entity-path" style={{ marginTop: 4 }}>
+                    {note.data.resolution}
+                    {typeof note.data.resolved_by === "string" ? " by " + note.data.resolved_by : ""}
+                  </div>
+                )}
 
                 {note.resolved_by_change_set && (
                   <div className="entity-path" style={{ marginTop: 4 }}>

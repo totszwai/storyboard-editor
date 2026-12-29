@@ -19,22 +19,37 @@ export function registerResolveNoteTool(server: McpServer, ctx: StoryRepoContext
           .min(1)
           .optional()
           .describe("Optional change-set ID (cs:YYYYMMDD-NNN) that resolved the note."),
+        resolution: z
+          .enum(["rejected"])
+          .optional()
+          .describe("Suggestions only: reject the suggestion (resolving a suggestion defaults to rejected). Use accept_suggestion to accept."),
       },
     },
-    async ({ note_id, status, author, change_set }) => {
+    async ({ note_id, status, author, change_set, resolution }) => {
       const index = ctx.loadIndex();
       const note = index.notes.find((n) => n.id === note_id);
       if (!note) {
         return errJson(`Note "${note_id}" not found.`, { code: "NOT_FOUND", note_id });
       }
 
+      if (resolution && (note.kind !== "suggestion" || status !== "resolved")) {
+        return errJson("resolution is only valid when resolving a suggestion note.", {
+          code: "INVALID_RESOLUTION",
+          note_id,
+        });
+      }
+
       const cleanAuthor = normalizeAuthor(author);
       const nowIso = new Date().toISOString();
+      const suggestionResolution =
+        note.kind === "suggestion" && status === "resolved" ? ("rejected" as const) : undefined;
 
       let result;
       try {
         result = setNoteStatus(note, status, {
           resolvedByChangeSet: change_set,
+          resolution: suggestionResolution,
+          resolvedBy: status === "open" ? undefined : cleanAuthor,
         });
       } catch (err) {
         return errJson(err instanceof Error ? err.message : String(err), {
@@ -66,6 +81,7 @@ export function registerResolveNoteTool(server: McpServer, ctx: StoryRepoContext
         ...(result.note.resolved_by_change_set
           ? { resolved_by_change_set: result.note.resolved_by_change_set }
           : {}),
+        ...(suggestionResolution ? { resolution: suggestionResolution, resolved_by: cleanAuthor } : {}),
       });
     },
   );
