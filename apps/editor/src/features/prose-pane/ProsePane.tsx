@@ -18,6 +18,8 @@ import {
 import { ReadAloudPlayer, readAloudButtonAction, type PlaybackState } from "../read-aloud/audioPlayer.js";
 import { getSharedKokoroEngine } from "../read-aloud/kokoroEngine.js";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar.js";
+import { SceneMetadataCard } from "./SceneMetadataCard.js";
+import { parseSceneMetadata, replaceProseAfterMetadata } from "./sceneMetadata.js";
 
 export interface ProsePaneProps {
   entity: StoryEntity;
@@ -198,11 +200,22 @@ export function ProsePane({
     [entity, index],
   );
 
+  // Scenes may carry frontmatter fields or a plain header block before the prose; both stay out of view and read-aloud.
+  const sceneMetadata = useMemo(
+    () =>
+      entity.kind === "scene" && resolvedScene && !resolvedScene.missing
+        ? parseSceneMetadata(resolvedScene.prose, entity.data)
+        : null,
+    [entity, resolvedScene],
+  );
+  const sceneProseStart = sceneMetadata?.proseStart ?? 0;
+  const visibleSceneProse = resolvedScene ? resolvedScene.prose.slice(sceneProseStart) : "";
+
   const readableProse = useMemo(() => {
-    if (entity.kind === "scene") return resolvedScene && !resolvedScene.missing ? resolvedScene.prose : "";
+    if (entity.kind === "scene") return resolvedScene && !resolvedScene.missing ? resolvedScene.prose.slice(sceneProseStart) : "";
     if (entity.kind === "chapter" || entity.isJson) return "";
     return entity.body;
-  }, [entity, resolvedScene]);
+  }, [entity, resolvedScene, sceneProseStart]);
 
   const castHints = useMemo(() => {
     const castIds = resolvedScene?.narration?.castVoices.map((cv) => cv.char) ?? [];
@@ -277,16 +290,16 @@ export function ProsePane({
           a.matchedQuoteEnd !== undefined
         ) {
           out.push({
-            start: a.matchedQuoteStart,
-            end: a.matchedQuoteEnd,
+            start: Math.max(0, a.matchedQuoteStart - sceneProseStart),
+            end: a.matchedQuoteEnd - sceneProseStart,
             noteId: note.id,
             isOpen: note.status === "open",
           });
         }
       }
     }
-    return out;
-  }, [proseNotes, resolutions, entity.id]);
+    return out.filter((range) => range.end > 0);
+  }, [proseNotes, resolutions, entity.id, sceneProseStart]);
 
   function handleSelectionChange(el: HTMLTextAreaElement) {
     const start = el.selectionStart ?? 0;
@@ -409,6 +422,13 @@ export function ProsePane({
           <span className="badge">{isExternal ? "external prose_file" : "inline body"}</span>
         </div>
 
+        {sceneMetadata?.metadata && (
+          <SceneMetadataCard
+            metadata={sceneMetadata.metadata}
+            resolveLabel={(id) => index.entitiesById.get(id)?.title}
+          />
+        )}
+
         {resolvedScene.narration && (
           <div className="narration-box">
             <strong>Narration</strong>
@@ -452,19 +472,23 @@ export function ProsePane({
         ) : (
           <div className={`prose-layout ${proseNotes.length > 0 ? "prose-layout-with-margin" : ""}`}>
             {showHighlights || isReadingActive ? (
-              renderHighlightedProse(resolvedScene.prose)
+              renderHighlightedProse(visibleSceneProse)
             ) : (
               <textarea
                 ref={textareaRef}
                 className="prose-textarea"
-                value={resolvedScene.prose}
+                value={visibleSceneProse}
                 placeholder="Write scene prose here..."
                 onSelect={(e) => handleSelectionChange(e.currentTarget)}
                 onKeyUp={(e) => handleSelectionChange(e.currentTarget)}
                 onMouseUp={(e) => handleSelectionChange(e.currentTarget)}
                 onChange={(e) => {
                   playerRef.current?.stop();
-                  onChangeSceneProse(resolvedScene.sourcePath, isExternal, e.target.value);
+                  onChangeSceneProse(
+                    resolvedScene.sourcePath,
+                    isExternal,
+                    replaceProseAfterMetadata(resolvedScene.prose, sceneProseStart, e.target.value),
+                  );
                 }}
               />
             )}

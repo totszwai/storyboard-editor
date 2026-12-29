@@ -1,0 +1,63 @@
+.scene-meta-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.scene-meta-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 10px;
+  background: none;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scene-meta-caret {
+  color: var(--muted);
+  width: 10px;
+}
+
+.scene-meta-title {
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scene-meta-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 8px 26px;
+}
+
+.scene-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scene-meta-chip-label,
+.scene-meta-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.scene-meta-chip-label {
+  font-family: inherit;
+}
+
+.scene-meta-line {
+  color: var(--muted);
+  line-height: 1.5;
+}
