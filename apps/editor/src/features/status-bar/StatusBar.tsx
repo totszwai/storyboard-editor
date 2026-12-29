@@ -3,6 +3,7 @@ export interface StatusBarProps {
   errorCount: number;
   warningCount: number;
   dirtyCount: number;
+  conflictCount?: number;
   problemsOpen: boolean;
   sidebarCollapsed: boolean;
   rightPanelOpen: boolean;
@@ -19,6 +20,7 @@ export function StatusBar({
   errorCount,
   warningCount,
   dirtyCount,
+  conflictCount = 0,
   problemsOpen,
   sidebarCollapsed,
   rightPanelOpen,
@@ -51,6 +53,14 @@ export function StatusBar({
         {dirtyCount > 0 && (
           <span className="status-item status-dirty">
             {dirtyCount} unsaved
+          </span>
+        )}
+        {conflictCount > 0 && (
+          <span
+            className="status-item status-conflict"
+            title="These files changed on disk while you had unsaved edits to them"
+          >
+            ⚠ {conflictCount} changed on disk
           </span>
         )}
       </div>
