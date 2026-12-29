@@ -8,3 +8,6 @@ export * from "./validate.js";
 export * from "./writer.js";
 export * from "./draft.js";
 export * from "./reorder.js";
+export * from "./search.js";
+export * from "./stubs.js";
+export * from "./problems.js";

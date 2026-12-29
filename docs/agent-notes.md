@@ -80,3 +80,7 @@ After reviewing changes to an entity, update only your own agent key:
 ```
 
 Commit your updated `.notes/*.md` and `.story-editor/reviews.json` together in the story repo.
+
+## 7. Agent MCP Server
+
+Collaborating agents can also read, validate, edit, reorder scenes, and manage notes through the validated MCP server instead of editing files directly in git. See [`docs/mcp.md`](./mcp.md) for setup, transport options, and tool reference.
