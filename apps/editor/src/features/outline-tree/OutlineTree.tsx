@@ -37,6 +37,7 @@ function TreeNodeButton({
   onDragOver,
   onDrop,
   actions,
+  caret,
 }: {
   entity?: StoryEntity;
   label: string;
@@ -51,6 +52,7 @@ function TreeNodeButton({
   onDragOver?: (e: React.DragEvent) => void;
   onDrop?: (e: React.DragEvent) => void;
   actions?: React.ReactNode;
+  caret?: React.ReactNode;
 }) {
   const key = entity?.key;
   const isSelected = Boolean(key && key === selectedKey);
@@ -66,6 +68,7 @@ function TreeNodeButton({
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
+      {caret}
       <button
         type="button"
         className={`tree-item ${isSelected ? "selected" : ""} ${entity ? "" : "missing"}`}
@@ -94,6 +97,47 @@ function TreeNodeButton({
         )}
       </button>
       {actions && <span className="tree-actions">{actions}</span>}
+    </div>
+  );
+}
+
+function CollapseToggle({
+  collapsed,
+  hasChildren,
+  onToggle,
+}: {
+  collapsed: boolean;
+  hasChildren: boolean;
+  onToggle: () => void;
+}) {
+  if (!hasChildren) return <span className="tree-caret" />;
+  return (
+    <button
+      type="button"
+      className="tree-caret tree-caret-btn"
+      aria-expanded={!collapsed}
+      title={collapsed ? "Expand" : "Collapse"}
+      onClick={onToggle}
+    >
+      {collapsed ? "▸" : "▾"}
+    </button>
+  );
+}
+
+function TreeSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false);
+  return (
+    <div className="tree-section">
+      <button
+        type="button"
+        className="tree-section-title"
+        aria-expanded={!collapsed}
+        onClick={() => setCollapsed(!collapsed)}
+      >
+        <span className="tree-caret">{collapsed ? "▸" : "▾"}</span>
+        {title}
+      </button>
+      {!collapsed && children}
     </div>
   );
 }
@@ -131,6 +175,7 @@ function ChapterSubtree({
 }) {
   const title = chapter.entity?.title ?? chapter.chapterId;
   const label = chapter.displayNumber > 0 ? `Ch ${chapter.displayNumber}: ${title}` : title;
+  const [collapsed, setCollapsed] = useState(false);
 
   return (
     <div>
@@ -155,6 +200,13 @@ function ChapterSubtree({
             setDrag(null);
           }
         }}
+        caret={
+          <CollapseToggle
+            collapsed={collapsed}
+            hasChildren={chapter.scenes.length > 0}
+            onToggle={() => setCollapsed(!collapsed)}
+          />
+        }
         actions={
           bookId && totalChapters > 1 ? (
             <>
@@ -182,7 +234,7 @@ function ChapterSubtree({
           ) : undefined
         }
       />
-      {chapter.scenes.length > 0 && (
+      {!collapsed && chapter.scenes.length > 0 && (
         <div className="tree-indent">
           {chapter.scenes.map((scene) => (
             <TreeNodeButton
@@ -236,6 +288,7 @@ function BookSubtree({
 }) {
   const title = book.entity?.title ?? book.bookId;
   const label = book.displayNumber > 0 ? `Book ${book.displayNumber}: ${title}` : title;
+  const [collapsed, setCollapsed] = useState(false);
 
   return (
     <div>
@@ -296,7 +349,15 @@ function BookSubtree({
             </>
           ) : undefined
         }
+        caret={
+          <CollapseToggle
+            collapsed={collapsed}
+            hasChildren={book.acts.length > 0 || book.chapters.length > 0}
+            onToggle={() => setCollapsed(!collapsed)}
+          />
+        }
       />
+      {!collapsed && (
       <div className="tree-indent">
         {book.acts.map((act) => (
           <div key={act.actId}>
@@ -357,6 +418,7 @@ function BookSubtree({
           />
         ))}
       </div>
+      )}
     </div>
   );
 }
@@ -382,10 +444,7 @@ function EntityGroup({
 }) {
   if (entities.length === 0) return null;
   return (
-    <div className="tree-section">
-      <div className="tree-section-title">
-        {title} ({entities.length})
-      </div>
+    <TreeSection title={`${title} (${entities.length})`}>
       {entities.map((entity) => (
         <TreeNodeButton
           key={entity.key}
@@ -399,7 +458,7 @@ function EntityGroup({
           onSelect={onSelect}
         />
       ))}
-    </div>
+    </TreeSection>
   );
 }
 
@@ -420,8 +479,7 @@ export function OutlineTree({
   return (
     <div className="pane-scroll">
       {outline.series.length > 0 && (
-        <div className="tree-section">
-          <div className="tree-section-title">Story Outline</div>
+        <TreeSection title="Story Outline">
           {outline.series.map((s) => (
             <div key={s.entity.key}>
               <TreeNodeButton
@@ -457,12 +515,11 @@ export function OutlineTree({
               </div>
             </div>
           ))}
-        </div>
+        </TreeSection>
       )}
 
       {outline.unplacedBooks.length > 0 && (
-        <div className="tree-section">
-          <div className="tree-section-title">Books</div>
+        <TreeSection title="Books">
           {outline.unplacedBooks.map((book, idx) => (
             <BookSubtree
               key={book.bookId}
@@ -481,12 +538,11 @@ export function OutlineTree({
               onMoveChapter={onMoveChapter}
             />
           ))}
-        </div>
+        </TreeSection>
       )}
 
       {outline.unplacedChapters.length > 0 && (
-        <div className="tree-section">
-          <div className="tree-section-title">Unplaced Chapters</div>
+        <TreeSection title="Unplaced Chapters">
           {outline.unplacedChapters.map((ch, idx) => (
             <ChapterSubtree
               key={ch.chapterId}
@@ -504,7 +560,7 @@ export function OutlineTree({
               onMoveChapter={onMoveChapter}
             />
           ))}
-        </div>
+        </TreeSection>
       )}
 
       <EntityGroup
