@@ -2558,3 +2558,5 @@ html, body, #root {
 }
 .disk-conflict-paths { font-family: var(--mono); opacity: 0.85; }
 .status-item.status-conflict { color: var(--warn); }
+
+.welcome-reopen { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }

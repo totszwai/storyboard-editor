@@ -75,6 +75,15 @@ import {
 import { writeFilesToFolder } from "./folderWriter.js";
 import { conflictMessage } from "./diskRefresh.js";
 import { useDiskRefresh } from "./useDiskRefresh.js";
+import {
+  forgetLastFolder,
+  hasFolderPermission,
+  loadLastFolder,
+  readLastFolder,
+  rememberLastFolder,
+  requestFolderPermission,
+  type LastFolder,
+} from "./lastFolder.js";
 import { DEFAULT_PARTICIPANTS, loadParticipants, saveParticipants } from "./participantsConfig.js";
 import type { TtsSettings } from "@storyboard-editor/tts";
 import { loadTtsSettings, saveTtsSettings } from "./features/read-aloud/ttsSettings.js";
@@ -270,6 +279,9 @@ export function App() {
     setDirtyPaths,
     setStatusMessage,
   });
+
+  const [lastFolder, setLastFolder] = useState<LastFolder | null>(null);
+  const folderOpenedRef = useRef(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const resizingRef = useRef<boolean>(false);
@@ -622,6 +634,8 @@ export function App() {
 
   function applyLoadedFolder(loaded: LoadedFolder | null) {
     if (!loaded) return;
+    folderOpenedRef.current = true;
+    setLastFolder(null);
     setLoadError(null);
     setStatusMessage(null);
     setRawParseError(null);
@@ -665,15 +679,62 @@ export function App() {
     }
   }
 
+  function applyOpenedFolder(loaded: LoadedFolder | null) {
+    applyLoadedFolder(loaded);
+    if (loaded) void rememberLastFolder(loaded);
+  }
+
+  // Reopen the last folder: automatically when access is already granted (or in Tauri),
+  // otherwise offer a one-click button because browsers only prompt during a user gesture.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const last = await readLastFolder();
+      if (!last || cancelled || folderOpenedRef.current) return;
+      try {
+        if (last.mode === "tauri" || (await hasFolderPermission(last.dirHandle))) {
+          const loaded = await loadLastFolder(last);
+          if (!cancelled && !folderOpenedRef.current) applyLoadedFolder(loaded);
+          return;
+        }
+      } catch (err) {
+        if (!cancelled) setLoadError("Could not reopen " + last.name + ": " + (err instanceof Error ? err.message : String(err)));
+      }
+      if (!cancelled && !folderOpenedRef.current) setLastFolder(last);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleReopenLastFolder() {
+    if (!lastFolder) return;
+    setLoadError(null);
+    try {
+      if (lastFolder.mode === "browser" && !(await requestFolderPermission(lastFolder.dirHandle))) {
+        setLoadError("Access to " + lastFolder.name + " was not granted.");
+        return;
+      }
+      applyLoadedFolder(await loadLastFolder(lastFolder));
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function handleForgetLastFolder() {
+    void forgetLastFolder();
+    setLastFolder(null);
+  }
+
   async function handleOpenFolder() {
     setLoadError(null);
     try {
       if (isTauriRuntime()) {
-        applyLoadedFolder(await openFolderViaTauri());
+        applyOpenedFolder(await openFolderViaTauri());
         return;
       }
       if ("showDirectoryPicker" in window) {
-        applyLoadedFolder(await openFolderViaBrowserPicker());
+        applyOpenedFolder(await openFolderViaBrowserPicker());
         return;
       }
       fileInputRef.current?.click();
@@ -1413,7 +1474,7 @@ export function App() {
             {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
             onChange={async (e) => {
               if (e.target.files) {
-                applyLoadedFolder(await loadFolderFromFileList(e.target.files));
+                applyOpenedFolder(await loadFolderFromFileList(e.target.files));
               }
             }}
           />
@@ -1534,6 +1595,16 @@ export function App() {
             <button type="button" className="btn btn-primary" onClick={handleOpenFolder}>
               Open Story Folder
             </button>
+            {lastFolder && (
+              <div className="welcome-reopen">
+                <button type="button" className="btn" onClick={() => void handleReopenLastFolder()}>
+                  Reopen {lastFolder.name}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={handleForgetLastFolder}>
+                  Forget
+                </button>
+              </div>
+            )}
           </div>
         </div>
       ) : (
