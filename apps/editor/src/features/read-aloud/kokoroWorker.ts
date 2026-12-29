@@ -1,9 +1,10 @@
 import { KokoroTTS } from "kokoro-js";
+import { AutoTokenizer, StyleTextToSpeech2Model } from "@huggingface/transformers";
 import {
-  KOKORO_MODEL_DTYPE,
-  KOKORO_WASM_DTYPE,
-  KOKORO_MODEL_ID,
+  KOKORO_BACKEND_MODELS,
   KOKORO_SAMPLE_RATE,
+  WEBGPU_FALLBACK_MESSAGE,
+  shouldFallbackToWasm,
   type TtsBackend,
   type TtsProgress,
 } from "@storyboard-editor/tts";
@@ -28,6 +29,9 @@ interface HfProgressEvent {
 
 type LoadedModel = Promise<{ tts: KokoroTTS; backend: "webgpu" | "wasm" }>;
 const modelPromises = new Map<TtsBackend, LoadedModel>();
+/** Set for the rest of the worker's life once WebGPU audio fails the self-check. */
+let webGpuAudioFailed = false;
+
 
 function post(msg: WorkerResponse, transfer?: Transferable[]) {
   if (transfer && transfer.length > 0) {
@@ -80,13 +84,34 @@ function createProgressForwarder(backend: "webgpu" | "wasm") {
   };
 }
 
+async function loadKokoro(backend: "webgpu" | "wasm"): Promise<KokoroTTS> {
+  const source = KOKORO_BACKEND_MODELS[backend];
+  const progress_callback = createProgressForwarder(backend);
+  if (backend === "wasm") {
+    return KokoroTTS.from_pretrained(source.modelId, { dtype: source.dtype, device: backend, progress_callback });
+  }
+  // kokoro-js does not forward `revision`, so load the pinned files through transformers.js directly.
+  const [model, tokenizer] = await Promise.all([
+    StyleTextToSpeech2Model.from_pretrained(source.modelId, {
+      dtype: source.dtype,
+      device: backend,
+      revision: source.revision,
+      progress_callback,
+    }),
+    AutoTokenizer.from_pretrained(source.modelId, { revision: source.revision, progress_callback }),
+  ]);
+  return new KokoroTTS(model, tokenizer);
+}
+
 async function chooseBackends(preference: TtsBackend): Promise<Array<"webgpu" | "wasm">> {
+  if (webGpuAudioFailed) return ["wasm"];
   if (preference !== "auto") return [preference];
   return (await hasWebGpu()) ? ["webgpu", "wasm"] : ["wasm"];
 }
 
 async function loadModel(preference: TtsBackend): LoadedModel {
-  const cached = modelPromises.get(preference);
+  const cacheKey = webGpuAudioFailed ? "wasm" : preference;
+  const cached = modelPromises.get(cacheKey);
   if (cached) return cached;
 
   const modelPromise: LoadedModel = (async () => {
@@ -99,11 +124,7 @@ async function loadModel(preference: TtsBackend): LoadedModel {
           type: "progress",
           progress: { status: "loading", backend, message: `Loading Kokoro (${backend.toUpperCase()})…` },
         });
-        const tts = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
-          dtype: backend === "wasm" ? KOKORO_WASM_DTYPE : KOKORO_MODEL_DTYPE,
-          device: backend,
-          progress_callback: createProgressForwarder(backend),
-        });
+        const tts = await loadKokoro(backend);
         post({
           type: "progress",
           progress: { status: "ready", percent: 100, backend },
@@ -114,14 +135,28 @@ async function loadModel(preference: TtsBackend): LoadedModel {
       }
     }
 
-    modelPromises.delete(preference);
+    modelPromises.delete(cacheKey);
     const msg = lastError instanceof Error ? lastError.message : String(lastError);
     post({ type: "progress", progress: { status: "error", message: msg } });
     throw lastError instanceof Error ? lastError : new Error(msg);
   })();
 
-  modelPromises.set(preference, modelPromise);
+  modelPromises.set(cacheKey, modelPromise);
   return modelPromise;
+}
+
+async function generateAudio(
+  tts: KokoroTTS,
+  req: { text: string; voice: string; speed: number },
+): Promise<{ raw: Float32Array; sampleRate: number }> {
+  const audio = await tts.generate(req.text, {
+    voice: req.voice as NonNullable<Parameters<KokoroTTS["generate"]>[1]>["voice"],
+    speed: req.speed,
+  });
+  const raw =
+    (audio as { audio?: Float32Array; data?: Float32Array }).audio ?? (audio as { data?: Float32Array }).data;
+  if (!raw) throw new Error("Kokoro returned audio without samples.");
+  return { raw, sampleRate: audio.sampling_rate || KOKORO_SAMPLE_RATE };
 }
 
 function sanitizeSamples(raw: Float32Array | ArrayLike<number>): Float32Array {
@@ -145,16 +180,17 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       return;
     }
 
-    const audio = await tts.generate(req.text, {
-      voice: req.voice as NonNullable<Parameters<KokoroTTS["generate"]>[1]>["voice"],
-      speed: req.speed,
-    });
-    const raw = (audio as { audio?: Float32Array; data?: Float32Array }).audio ??
-      (audio as { data?: Float32Array }).data;
-    if (!raw) throw new Error("Kokoro returned audio without samples.");
+    let generated = await generateAudio(tts, req);
+    if (backend === "webgpu" && shouldFallbackToWasm(generated.raw)) {
+      webGpuAudioFailed = true;
+      const wasm = await loadModel("wasm");
+      post({ type: "progress", progress: { status: "loading", backend: "wasm", message: WEBGPU_FALLBACK_MESSAGE } });
+      generated = await generateAudio(wasm.tts, req);
+      post({ type: "progress", progress: { status: "ready", percent: 100, backend: "wasm" } });
+    }
 
-    const samples = sanitizeSamples(raw);
-    const sampleRate = audio.sampling_rate || KOKORO_SAMPLE_RATE;
+    const samples = sanitizeSamples(generated.raw);
+    const sampleRate = generated.sampleRate;
     post({ type: "audio", requestId: req.requestId, samples, sampleRate }, [samples.buffer]);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

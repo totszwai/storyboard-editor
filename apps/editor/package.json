@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@huggingface/transformers": "3.8.1",
     "@storyboard-editor/changes": "workspace:*",
     "@storyboard-editor/notes": "workspace:*",
     "@storyboard-editor/repo": "workspace:*",
