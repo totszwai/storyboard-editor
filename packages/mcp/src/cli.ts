@@ -2,7 +2,7 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { StoryRepoContext } from "./context.js";
-import { startHttpServer } from "./httpServer.js";
+import { startHttpServer, validateTokens } from "./httpServer.js";
 import { startStdioServer } from "./server.js";
 
 interface CliArgs {
@@ -11,6 +11,7 @@ interface CliArgs {
   host: string;
   port: number;
   readonly: boolean;
+  notesOnly: boolean;
   help: boolean;
 }
 
@@ -21,6 +22,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     host: "127.0.0.1",
     port: 3847,
     readonly: false,
+    notesOnly: process.env.NOTES_ONLY === "1",
     help: false,
   };
 
@@ -30,6 +32,8 @@ function parseCliArgs(argv: string[]): CliArgs {
       args.help = true;
     } else if (token === "--readonly") {
       args.readonly = true;
+    } else if (token === "--notes-only") {
+      args.notesOnly = true;
     } else if (token === "--repo" && argv[i + 1]) {
       args.repo = argv[++i];
     } else if (token.startsWith("--repo=")) {
@@ -74,11 +78,13 @@ function printHelp(): void {
       "storyboard-mcp — Agent MCP server for story-ip-repo-workflow repositories",
       "",
       "Usage:",
-      "  storyboard-mcp --repo <path> [--transport stdio|http] [--host 127.0.0.1] [--port 3847] [--readonly]",
+      "  storyboard-mcp --repo <path> [--transport stdio|http] [--host 127.0.0.1] [--port 3847] [--readonly] [--notes-only]",
       "",
       "Environment variables:",
       "  STORY_REPO       Default story repository path if --repo is omitted",
       "  STORY_MCP_TOKEN  Optional bearer token required for HTTP requests (never logged)",
+      "  STORY_MCP_REVIEW_TOKEN  Optional second HTTP bearer token: read and notes only",
+      "  NOTES_ONLY       Set to 1 to allow only read and note tools (same as --notes-only)",
       "",
     ].join("\n"),
   );
@@ -103,18 +109,25 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const ctx = new StoryRepoContext({ repoRoot, readonly: args.readonly });
+  const ctx = new StoryRepoContext({
+    repoRoot,
+    readonly: args.readonly,
+    notesOnly: args.notesOnly,
+  });
 
   if (args.transport === "http") {
     const token = process.env.STORY_MCP_TOKEN;
+    const reviewToken = process.env.STORY_MCP_REVIEW_TOKEN;
+    validateTokens(token || undefined, reviewToken || undefined);
     const running = await startHttpServer({
       ctx,
       host: args.host,
       port: args.port,
       token,
+      reviewToken,
     });
     const authLabel = token ? "bearer-token-required" : "no-auth";
-    const modeLabel = args.readonly ? "readonly" : "read-write";
+    const modeLabel = args.readonly ? "readonly" : args.notesOnly ? "notes-only" : "read-write";
     process.stderr.write(
       `storyboard-mcp listening on ${running.url} (${modeLabel}, ${authLabel}, repo=${repoRoot})\n`,
     );

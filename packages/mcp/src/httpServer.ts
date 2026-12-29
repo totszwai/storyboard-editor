@@ -1,15 +1,16 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { StoryRepoContext } from "./context.js";
-import { createStoryMcpServer } from "./server.js";
+import { createStoryMcpServer, type McpRole } from "./server.js";
 
 export interface HttpServerOptions {
   ctx: StoryRepoContext;
   host?: string;
   port?: number;
   token?: string;
+  reviewToken?: string;
 }
 
 export interface RunningHttpServer {
@@ -20,14 +21,39 @@ export interface RunningHttpServer {
   close: () => Promise<void>;
 }
 
-function isAuthorized(req: IncomingMessage, expectedToken: string | undefined): boolean {
-  if (!expectedToken) return true;
+// Hash first so the comparison is constant-time regardless of token length.
+function tokensMatch(supplied: string, expected: string): boolean {
+  const a = createHash("sha256").update(supplied, "utf8").digest();
+  const b = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(a, b);
+}
+
+/** Returns the role granted by the request's bearer token, or null if unauthorized. */
+function authenticate(
+  req: IncomingMessage,
+  token: string | undefined,
+  reviewToken: string | undefined,
+): McpRole | null {
+  if (!token) return "full";
   const header = req.headers.authorization;
-  if (!header || !header.startsWith("Bearer ")) return false;
+  if (!header || !header.startsWith("Bearer ")) return null;
   const supplied = header.slice("Bearer ".length);
-  const a = Buffer.from(supplied, "utf8");
-  const b = Buffer.from(expectedToken, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  // Compare against both tokens so timing does not reveal which one matched.
+  const isFull = tokensMatch(supplied, token);
+  const isReview = reviewToken ? tokensMatch(supplied, reviewToken) : false;
+  if (isFull) return "full";
+  if (isReview) return "review";
+  return null;
+}
+
+export function validateTokens(token: string | undefined, reviewToken: string | undefined): void {
+  if (!reviewToken) return;
+  if (!token) {
+    throw new Error("STORY_MCP_REVIEW_TOKEN requires STORY_MCP_TOKEN; otherwise unauthenticated requests keep full access.");
+  }
+  if (tokensMatch(token, reviewToken)) {
+    throw new Error("STORY_MCP_REVIEW_TOKEN must differ from STORY_MCP_TOKEN.");
+  }
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -43,6 +69,9 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
   const host = options.host ?? "127.0.0.1";
   const requestedPort = options.port ?? 3847;
   const token = options.token && options.token.length > 0 ? options.token : undefined;
+  const reviewToken =
+    options.reviewToken && options.reviewToken.length > 0 ? options.reviewToken : undefined;
+  validateTokens(token, reviewToken);
 
   const server = createServer(async (req, res) => {
     const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
@@ -57,13 +86,14 @@ export async function startHttpServer(options: HttpServerOptions): Promise<Runni
       return;
     }
 
-    if (!isAuthorized(req, token)) {
+    const role = authenticate(req, token, reviewToken);
+    if (!role) {
       res.setHeader("WWW-Authenticate", "Bearer");
       sendJson(res, 401, { error: "Unauthorized" });
       return;
     }
 
-    const mcpServer = createStoryMcpServer(options.ctx);
+    const mcpServer = createStoryMcpServer(options.ctx, role);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });

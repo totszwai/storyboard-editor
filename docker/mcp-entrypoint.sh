@@ -1,6 +1,7 @@
 #!/bin/sh
 # Start storyboard-mcp over HTTP for containers (e.g. TrueNAS Custom App).
 # STORY_REPO wins; otherwise STORY names a folder under /stories.
+# STORY_MCP_TOKEN, STORY_MCP_REVIEW_TOKEN and NOTES_ONLY are read from the environment by the server.
 set -eu
 
 fail() {
@@ -24,6 +25,8 @@ fi
 
 if [ "${READONLY:-}" = "1" ]; then
   set -- --readonly
+elif [ "${NOTES_ONLY:-}" = "1" ]; then
+  set -- --notes-only
 else
   set --
 fi
