@@ -1,6 +1,15 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ParticipantConfig } from "@storyboard-editor/changes";
+import {
+  DEFAULT_TTS_SETTINGS,
+  KOKORO_MODEL_SIZE_MB,
+  KOKORO_VOICES,
+  TTS_SPEED_OPTIONS,
+  type TtsSettings,
+} from "@storyboard-editor/tts";
 import { PARTICIPANT_PRESETS } from "../../participantsConfig.js";
+import { ReadAloudPlayer, type PlaybackState } from "../read-aloud/audioPlayer.js";
+import { getSharedKokoroEngine } from "../read-aloud/kokoroEngine.js";
 
 export interface SettingsSidebarProps {
   author: string;
@@ -8,6 +17,9 @@ export interface SettingsSidebarProps {
   participants: ParticipantConfig[];
   isDesktop: boolean;
   onSaveParticipants: (next: ParticipantConfig[]) => Promise<void>;
+  ttsSettings?: TtsSettings;
+  onChangeTtsSettings?: (next: TtsSettings) => void;
+  castCharIds?: string[];
 }
 
 export function SettingsSidebar({
@@ -16,6 +28,9 @@ export function SettingsSidebar({
   participants,
   isDesktop,
   onSaveParticipants,
+  ttsSettings = DEFAULT_TTS_SETTINGS,
+  onChangeTtsSettings,
+  castCharIds = [],
 }: SettingsSidebarProps) {
   const [draft, setDraft] = useState<ParticipantConfig[]>(() => structuredClone(participants));
   const [newId, setNewId] = useState("");
@@ -23,6 +38,46 @@ export function SettingsSidebar({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const previewPlayerRef = useRef<ReadAloudPlayer | null>(null);
+  const [previewState, setPreviewState] = useState<PlaybackState>({
+    status: "idle",
+    currentIndex: -1,
+    total: 0,
+    activeSentence: null,
+    error: null,
+    progress: { status: "idle" },
+  });
+
+  useEffect(() => {
+    const player = new ReadAloudPlayer(getSharedKokoroEngine());
+    previewPlayerRef.current = player;
+    const unsub = player.subscribe(setPreviewState);
+    return () => {
+      unsub();
+      player.dispose();
+      previewPlayerRef.current = null;
+    };
+  }, []);
+
+  function handlePreviewVoice(voiceId: string) {
+    const player = previewPlayerRef.current;
+    if (!player) return;
+    if (previewState.status === "playing" || previewState.status === "loading") {
+      player.stop();
+      return;
+    }
+    void player.previewVoice(voiceId, ttsSettings.speed);
+  }
+
+  function updateCharacterVoice(charId: string, voiceId: string) {
+    const nextMap = { ...ttsSettings.characterVoices };
+    if (!voiceId) {
+      delete nextMap[charId];
+    } else {
+      nextMap[charId] = voiceId;
+    }
+    onChangeTtsSettings?.({ ...ttsSettings, characterVoices: nextMap });
+  }
 
   function updateParticipant(index: number, patch: Partial<ParticipantConfig>) {
     setDraft((prev) => prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item)));
@@ -73,6 +128,8 @@ export function SettingsSidebar({
     }
   }
 
+  const isPreviewActive = previewState.status === "playing" || previewState.status === "loading";
+
   return (
     <div className="sidebar-view">
       <div className="sidebar-header">
@@ -94,6 +151,102 @@ export function SettingsSidebar({
           <p className="settings-hint">
             Used for revision metadata (updated_by), notes, and change-sets.
           </p>
+        </div>
+
+        <div className="settings-section">
+          <div className="settings-section-title">Read-Aloud (Kokoro Local)</div>
+          <label className="checkbox-inline">
+            <input
+              type="checkbox"
+              checked={ttsSettings.enabled}
+              onChange={(e) =>
+                onChangeTtsSettings?.({ ...ttsSettings, enabled: e.target.checked })
+              }
+            />
+            <span>Enable read-aloud in prose pane (Alt+P)</span>
+          </label>
+
+          <label className="settings-field">
+            <span>Narrator Voice</span>
+            <div className="settings-voice-row">
+              <select
+                className="field-input"
+                value={ttsSettings.narratorVoice}
+                onChange={(e) =>
+                  onChangeTtsSettings?.({ ...ttsSettings, narratorVoice: e.target.value })
+                }
+              >
+                {KOKORO_VOICES.map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => handlePreviewVoice(ttsSettings.narratorVoice)}
+              >
+                {isPreviewActive ? "⏹ Stop" : "▶ Preview"}
+              </button>
+            </div>
+          </label>
+
+          <label className="settings-field">
+            <span>Default Speed</span>
+            <select
+              className="field-input"
+              value={ttsSettings.speed}
+              onChange={(e) =>
+                onChangeTtsSettings?.({ ...ttsSettings, speed: Number(e.target.value) })
+              }
+            >
+              {TTS_SPEED_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}×
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {previewState.progress.status === "downloading" && (
+            <div className="read-aloud-progress">
+              Downloading voice model (~{KOKORO_MODEL_SIZE_MB} MB)…
+              {previewState.progress.percent !== undefined
+                ? ` ${previewState.progress.percent}%`
+                : ""}
+            </div>
+          )}
+          {previewState.status === "error" && previewState.error && (
+            <div className="error-banner">{previewState.error}</div>
+          )}
+
+          <p className="settings-hint">
+            Runs 100% locally via Kokoro-82M (WebGPU when available, WASM fallback). Model downloads once (~{KOKORO_MODEL_SIZE_MB} MB) and stays cached.
+          </p>
+
+          {castCharIds.length > 0 && (
+            <div className="settings-field">
+              <span>Cast Dialogue Voices (optional)</span>
+              {castCharIds.map((charId) => (
+                <div key={charId} className="cast-voice-row">
+                  <span className="entity-path">{charId.replace(/^char:/, "")}</span>
+                  <select
+                    className="field-input"
+                    value={ttsSettings.characterVoices[charId] ?? ""}
+                    onChange={(e) => updateCharacterVoice(charId, e.target.value)}
+                  >
+                    <option value="">Narrator (default)</option>
+                    {KOKORO_VOICES.map((voice) => (
+                      <option key={voice.id} value={voice.id}>
+                        {voice.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="settings-section">

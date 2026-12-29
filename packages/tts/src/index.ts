@@ -1,0 +1,31 @@
+export type {
+  CastMemberHint,
+  SynthesizedAudio,
+  TtsEngine,
+  TtsProgress,
+  TtsProgressStatus,
+  TtsSentence,
+  TtsSettings,
+  TtsVoice,
+} from "./types.js";
+
+export {
+  DEFAULT_NARRATOR_VOICE,
+  DEFAULT_TTS_SETTINGS,
+  KOKORO_MODEL_DTYPE,
+  KOKORO_MODEL_ID,
+  KOKORO_MODEL_SIZE_MB,
+  KOKORO_SAMPLE_RATE,
+  KOKORO_VOICES,
+  TTS_SPEED_OPTIONS,
+  resolveKokoroVoice,
+} from "./voices.js";
+
+export {
+  buildCastHints,
+  cleanMarkdownForSpeech,
+  extractSelectionSentences,
+  findFrontmatterEnd,
+  findSentenceIndexAtCaret,
+  splitIntoSentences,
+} from "./textPrep.js";

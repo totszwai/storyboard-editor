@@ -69,6 +69,8 @@ import {
 } from "./folderLoader.js";
 import { writeFilesToFolder } from "./folderWriter.js";
 import { DEFAULT_PARTICIPANTS, loadParticipants, saveParticipants } from "./participantsConfig.js";
+import type { TtsSettings } from "@storyboard-editor/tts";
+import { loadTtsSettings, saveTtsSettings } from "./features/read-aloud/ttsSettings.js";
 import { captureEntitySnapshots, getSnapshotBaseline } from "./snapshots.js";
 import {
   commitStoryRepoChanges,
@@ -127,6 +129,23 @@ function readBoolStorage(key: string, fallback: boolean): boolean {
   } catch {
     return fallback;
   }
+}
+
+function collectCastCharIds(index: StoryIndex | null): string[] {
+  if (!index) return [];
+  const ids = new Set<string>();
+  for (const entity of index.entitiesByKey.values()) {
+    if (entity.kind === "character" && entity.id) ids.add(entity.id);
+    if (entity.kind === "scene") {
+      const narration = entity.data.narration as { cast_voices?: { char?: string }[] } | undefined;
+      if (Array.isArray(narration?.cast_voices)) {
+        for (const cv of narration.cast_voices) {
+          if (typeof cv?.char === "string" && cv.char.startsWith("char:")) ids.add(cv.char);
+        }
+      }
+    }
+  }
+  return [...ids].sort();
 }
 
 function mergeVirtualFiles(base: VirtualFile[], updates: VirtualFile[]): VirtualFile[] {
@@ -191,6 +210,11 @@ export function App() {
   const [undoStack, setUndoStack] = useState<EditorSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<EditorSnapshot[]>([]);
   const [author, setAuthor] = useState<string>("eric");
+  const [ttsSettings, setTtsSettings] = useState<TtsSettings>(() => loadTtsSettings());
+  const handleChangeTtsSettings = useCallback((next: TtsSettings) => {
+    setTtsSettings(next);
+    saveTtsSettings(next);
+  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [rawParseError, setRawParseError] = useState<string | null>(null);
@@ -1406,6 +1430,9 @@ export function App() {
                       participants={participants}
                       isDesktop={isDesktop}
                       onSaveParticipants={handleSaveParticipants}
+                      ttsSettings={ttsSettings}
+                      onChangeTtsSettings={handleChangeTtsSettings}
+                      castCharIds={collectCastCharIds(index)}
                     />
                   )}
                 </aside>
@@ -1541,6 +1568,8 @@ export function App() {
                                 ),
                               )}
                               resolutions={noteResolutions}
+                              ttsSettings={ttsSettings}
+                              onChangeTtsSettings={handleChangeTtsSettings}
                               onNavigateId={handleNavigateId}
                               onChangeSceneProse={handleSceneProseChange}
                               onChangeEntityBody={(nextBody) =>
@@ -1591,6 +1620,8 @@ export function App() {
                             ),
                           )}
                           resolutions={noteResolutions}
+                          ttsSettings={ttsSettings}
+                          onChangeTtsSettings={handleChangeTtsSettings}
                           onNavigateId={handleNavigateId}
                           onChangeSceneProse={handleSceneProseChange}
                           onChangeEntityBody={(nextBody) =>

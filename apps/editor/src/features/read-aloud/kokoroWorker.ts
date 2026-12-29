@@ -1,0 +1,154 @@
+import { KokoroTTS } from "kokoro-js";
+import {
+  KOKORO_MODEL_DTYPE,
+  KOKORO_MODEL_ID,
+  KOKORO_SAMPLE_RATE,
+  type TtsProgress,
+} from "@storyboard-editor/tts";
+
+type WorkerRequest =
+  | { type: "warmUp"; requestId: number }
+  | { type: "synthesize"; requestId: number; text: string; voice: string; speed: number };
+
+type WorkerResponse =
+  | { type: "progress"; progress: TtsProgress }
+  | { type: "warmUpDone"; requestId: number; backend: "webgpu" | "wasm" }
+  | { type: "audio"; requestId: number; samples: Float32Array; sampleRate: number }
+  | { type: "error"; requestId: number; message: string };
+
+interface HfProgressEvent {
+  status?: string;
+  file?: string;
+  loaded?: number;
+  total?: number;
+  progress?: number;
+}
+
+let modelPromise: Promise<{ tts: KokoroTTS; backend: "webgpu" | "wasm" }> | null = null;
+
+function post(msg: WorkerResponse, transfer?: Transferable[]) {
+  if (transfer && transfer.length > 0) {
+    (self as unknown as Worker).postMessage(msg, transfer);
+  } else {
+    (self as unknown as Worker).postMessage(msg);
+  }
+}
+
+async function hasWebGpu(): Promise<boolean> {
+  try {
+    const nav = self.navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } };
+    if (!nav?.gpu || typeof nav.gpu.requestAdapter !== "function") return false;
+    const adapter = await nav.gpu.requestAdapter();
+    return Boolean(adapter);
+  } catch {
+    return false;
+  }
+}
+
+function createProgressForwarder(backend: "webgpu" | "wasm") {
+  const fileTotals = new Map<string, { loaded: number; total: number }>();
+
+  return (event: HfProgressEvent) => {
+    const file = event.file ?? "";
+    if (event.status === "progress" && typeof event.total === "number" && event.total > 0) {
+      fileTotals.set(file, { loaded: event.loaded ?? 0, total: event.total });
+      let loaded = 0;
+      let total = 0;
+      for (const entry of fileTotals.values()) {
+        loaded += entry.loaded;
+        total += entry.total;
+      }
+      const percent = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : undefined;
+      post({
+        type: "progress",
+        progress: { status: "downloading", file, loaded, total, percent, backend },
+      });
+    } else if (event.status === "initiate" || event.status === "download") {
+      post({
+        type: "progress",
+        progress: { status: "downloading", file, backend },
+      });
+    } else if (event.status === "ready") {
+      post({
+        type: "progress",
+        progress: { status: "ready", percent: 100, backend },
+      });
+    }
+  };
+}
+
+async function loadModel(): Promise<{ tts: KokoroTTS; backend: "webgpu" | "wasm" }> {
+  if (modelPromise) return modelPromise;
+
+  modelPromise = (async () => {
+    const preferWebGpu = await hasWebGpu();
+    const backends: Array<"webgpu" | "wasm"> = preferWebGpu ? ["webgpu", "wasm"] : ["wasm"];
+    let lastError: unknown;
+
+    for (const backend of backends) {
+      try {
+        post({
+          type: "progress",
+          progress: { status: "loading", backend, message: `Loading Kokoro (${backend.toUpperCase()})…` },
+        });
+        const tts = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
+          dtype: KOKORO_MODEL_DTYPE,
+          device: backend,
+          progress_callback: createProgressForwarder(backend),
+        });
+        post({
+          type: "progress",
+          progress: { status: "ready", percent: 100, backend },
+        });
+        return { tts, backend };
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    modelPromise = null;
+    const msg = lastError instanceof Error ? lastError.message : String(lastError);
+    post({ type: "progress", progress: { status: "error", message: msg } });
+    throw lastError instanceof Error ? lastError : new Error(msg);
+  })();
+
+  return modelPromise;
+}
+
+function sanitizeSamples(raw: Float32Array | ArrayLike<number>): Float32Array {
+  const out = new Float32Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    const val = raw[i] ?? 0;
+    if (!Number.isFinite(val)) out[i] = 0;
+    else if (val > 1) out[i] = 1;
+    else if (val < -1) out[i] = -1;
+    else out[i] = val;
+  }
+  return out;
+}
+
+self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+  const req = event.data;
+  try {
+    const { tts, backend } = await loadModel();
+    if (req.type === "warmUp") {
+      post({ type: "warmUpDone", requestId: req.requestId, backend });
+      return;
+    }
+
+    const audio = await tts.generate(req.text, {
+      voice: req.voice as NonNullable<Parameters<KokoroTTS["generate"]>[1]>["voice"],
+      speed: req.speed,
+    });
+    const raw = (audio as { audio?: Float32Array; data?: Float32Array }).audio ??
+      (audio as { data?: Float32Array }).data;
+    if (!raw) throw new Error("Kokoro returned audio without samples.");
+
+    const samples = sanitizeSamples(raw);
+    const sampleRate = audio.sampling_rate || KOKORO_SAMPLE_RATE;
+    post({ type: "audio", requestId: req.requestId, samples, sampleRate }, [samples.buffer]);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    post({ type: "error", requestId: req.requestId, message });
+  }
+};
