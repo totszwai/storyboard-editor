@@ -1,32 +1,75 @@
+import { useMemo, useState } from "react";
 import {
   COMMON_SCHEMA,
   getSchemaForKind,
   isHexColor,
   isTypedId,
   parseEntityId,
+  type IdPrefix,
   type JsonSchemaObject,
 } from "@storyboard-editor/schema";
-import type { StoryEntity, StoryIndex } from "@storyboard-editor/repo";
+import type { StoryEntity, StoryIndex, ValidationIssue } from "@storyboard-editor/repo";
 
 export interface EntityFormProps {
   entity: StoryEntity;
   index: StoryIndex;
+  issues: ValidationIssue[];
   onNavigateId: (typedId: string) => void;
+  onChangeData: (nextData: Record<string, unknown>) => void;
+}
+
+const READONLY_FIELDS = new Set(["id", "revision", "updated_at", "updated_by"]);
+const DEPRECATED_FIELDS = new Set([
+  "last_reviewed_revision",
+  "last_reviewed_by",
+  "last_reviewed_at",
+]);
+
+const DEF_PREFIX_MAP: Record<string, IdPrefix[]> = {
+  SeriesId: ["series"],
+  BookId: ["book"],
+  ActId: ["act"],
+  ChapterId: ["ch"],
+  SceneId: ["scene"],
+  CharId: ["char"],
+  LocId: ["loc"],
+  MechId: ["mech"],
+  PropId: ["prop"],
+  FactionId: ["faction"],
+  MotifId: ["motif"],
+  SfxId: ["sfx"],
+  VoiceId: ["voice"],
+  SongId: ["song"],
+  TermId: ["term"],
+  AssetId: ["asset"],
+  DiffId: ["diff"],
+  ChangeSetId: ["cs"],
+  NoteId: ["note"],
+  VariantRef: ["char", "loc", "mech", "prop"],
+  EntityId: [
+    "series", "book", "act", "ch", "scene", "char", "loc", "mech", "prop",
+    "faction", "motif", "sfx", "voice", "song", "term", "asset", "diff", "cs", "note",
+  ],
+};
+
+function getRefDefName(schema?: JsonSchemaObject): string | null {
+  if (!schema || typeof schema.$ref !== "string") return null;
+  const marker = "#/$defs/";
+  const idx = schema.$ref.indexOf(marker);
+  return idx >= 0 ? schema.$ref.slice(idx + marker.length) : null;
 }
 
 function resolveSchemaRef(schema: JsonSchemaObject): JsonSchemaObject {
-  if (typeof schema.$ref !== "string") return schema;
-  const ref = schema.$ref;
-  const prefix = "#/$defs/";
-  const hashIdx = ref.indexOf(prefix);
-  if (hashIdx < 0) return schema;
-  const defName = ref.slice(hashIdx + prefix.length);
+  const defName = getRefDefName(schema);
+  if (!defName) return schema;
   const defs = COMMON_SCHEMA.$defs as Record<string, JsonSchemaObject> | undefined;
   return defs?.[defName] ?? schema;
 }
 
-function collectSchemaProperties(schema: JsonSchemaObject): Record<string, JsonSchemaObject> {
-  const merged: Record<string, JsonSchemaObject> = {};
+function collectSchemaProperties(
+  schema: JsonSchemaObject,
+): Record<string, { raw: JsonSchemaObject; resolved: JsonSchemaObject }> {
+  const merged: Record<string, { raw: JsonSchemaObject; resolved: JsonSchemaObject }> = {};
   if (Array.isArray(schema.allOf)) {
     for (const part of schema.allOf) {
       if (part && typeof part === "object") {
@@ -36,11 +79,33 @@ function collectSchemaProperties(schema: JsonSchemaObject): Record<string, JsonS
     }
   }
   if (schema.properties && typeof schema.properties === "object") {
-    for (const [key, propSchema] of Object.entries(schema.properties as Record<string, JsonSchemaObject>)) {
-      merged[key] = resolveSchemaRef(propSchema);
+    for (const [key, propSchema] of Object.entries(
+      schema.properties as Record<string, JsonSchemaObject>,
+    )) {
+      merged[key] = { raw: propSchema, resolved: resolveSchemaRef(propSchema) };
     }
   }
   return merged;
+}
+
+function detectIdPrefixes(rawSchema?: JsonSchemaObject, resolved?: JsonSchemaObject, value?: unknown): IdPrefix[] | null {
+  const defName = getRefDefName(rawSchema);
+  if (defName && DEF_PREFIX_MAP[defName]) return DEF_PREFIX_MAP[defName];
+  if (typeof resolved?.pattern === "string") {
+    const m = /^\^\(?([a-z|]+)\)?:/.exec(resolved.pattern);
+    if (m) return m[1].split("|") as IdPrefix[];
+  }
+  if (typeof value === "string" && isTypedId(value)) {
+    const parsed = parseEntityId(value);
+    if (parsed) return [parsed.prefix];
+  }
+  return null;
+}
+
+function isHexSchema(rawSchema?: JsonSchemaObject, resolved?: JsonSchemaObject, value?: unknown): boolean {
+  if (getRefDefName(rawSchema) === "HexColor") return true;
+  if (typeof resolved?.pattern === "string" && resolved.pattern.includes("#[0-9A-Fa-f]{6}")) return true;
+  return isHexColor(value);
 }
 
 function targetExists(rawId: string, index: StoryIndex): boolean {
@@ -49,33 +114,58 @@ function targetExists(rawId: string, index: StoryIndex): boolean {
   return index.entitiesById.has(parsed.baseId) || index.subEntityOwners.has(parsed.baseId);
 }
 
-function ValueRenderer({
+function listCandidateIds(index: StoryIndex, prefixes: IdPrefix[]): string[] {
+  const allowed = new Set<string>(prefixes);
+  const ids = new Set<string>();
+  for (const id of index.entitiesById.keys()) {
+    const parsed = parseEntityId(id);
+    if (parsed && allowed.has(parsed.prefix)) ids.add(id);
+  }
+  for (const id of index.subEntityOwners.keys()) {
+    const parsed = parseEntityId(id);
+    if (parsed && allowed.has(parsed.prefix)) ids.add(id);
+  }
+  return Array.from(ids).sort();
+}
+
+function defaultForSchema(schema?: JsonSchemaObject): unknown {
+  if (!schema) return "";
+  const resolved = resolveSchemaRef(schema);
+  if (Array.isArray(resolved.enum) && resolved.enum.length > 0) return resolved.enum[0];
+  if (resolved.type === "boolean") return false;
+  if (resolved.type === "integer" || resolved.type === "number") return 0;
+  if (resolved.type === "array") return [];
+  if (resolved.type === "object") {
+    const obj: Record<string, unknown> = {};
+    const props = collectSchemaProperties(resolved);
+    const req = Array.isArray(resolved.required) ? (resolved.required as string[]) : [];
+    for (const key of req) {
+      obj[key] = defaultForSchema(props[key]?.raw);
+    }
+    return obj;
+  }
+  return "";
+}
+
+function IdPicker({
   value,
-  schema,
+  prefixes,
   index,
+  onChange,
   onNavigateId,
 }: {
-  value: unknown;
-  schema?: JsonSchemaObject;
+  value: string;
+  prefixes: IdPrefix[];
   index: StoryIndex;
+  onChange: (next: string) => void;
   onNavigateId: (typedId: string) => void;
 }) {
-  if (value === null || value === undefined) {
-    return <span style={{ color: "var(--muted)" }}>—</span>;
-  }
+  const candidates = useMemo(() => listCandidateIds(index, prefixes), [index, prefixes]);
+  const exists = value ? targetExists(value, index) : false;
 
-  if (typeof value === "string") {
-    if (isHexColor(value)) {
-      return (
-        <span className="swatch">
-          <span className="swatch-dot" style={{ background: value }} />
-          {value}
-        </span>
-      );
-    }
-    if (isTypedId(value)) {
-      const exists = targetExists(value, index);
-      return (
+  return (
+    <div className="id-picker">
+      {value && (
         <button
           type="button"
           className={`chip ${exists ? "" : "dangling"}`}
@@ -84,106 +174,387 @@ function ValueRenderer({
         >
           {value}
         </button>
-      );
-    }
-    return <span style={{ whiteSpace: "pre-wrap" }}>{value}</span>;
+      )}
+      <select
+        className="field-input field-select"
+        value={candidates.includes(value) ? value : ""}
+        onChange={(e) => {
+          if (e.target.value) onChange(e.target.value);
+        }}
+      >
+        <option value="">{value ? "Change ID..." : `Pick ${prefixes.join("/")}:...`}</option>
+        {candidates.map((id) => (
+          <option key={id} value={id}>
+            {id}
+          </option>
+        ))}
+      </select>
+      <input
+        type="text"
+        className="field-input field-input-sm"
+        value={value}
+        placeholder={`${prefixes[0]}:slug`}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
+function FieldEditor({
+  value,
+  rawSchema,
+  resolvedSchema,
+  index,
+  onNavigateId,
+  onChange,
+}: {
+  value: unknown;
+  rawSchema?: JsonSchemaObject;
+  resolvedSchema?: JsonSchemaObject;
+  index: StoryIndex;
+  onNavigateId: (typedId: string) => void;
+  onChange: (next: unknown) => void;
+}) {
+  const [newArrayId, setNewArrayId] = useState("");
+  const resolved = resolvedSchema ?? (rawSchema ? resolveSchemaRef(rawSchema) : undefined);
+
+  // Enum select
+  if (Array.isArray(resolved?.enum)) {
+    const options = resolved.enum as string[];
+    return (
+      <select
+        className="field-input field-select"
+        value={typeof value === "string" ? value : ""}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">—</option>
+        {options.map((opt) => (
+          <option key={String(opt)} value={String(opt)}>
+            {String(opt)}
+          </option>
+        ))}
+      </select>
+    );
   }
 
-  if (typeof value === "number" || typeof value === "boolean") {
-    return <span style={{ fontFamily: "var(--mono)" }}>{String(value)}</span>;
+  // Boolean
+  if (resolved?.type === "boolean" || typeof value === "boolean") {
+    return (
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={Boolean(value)}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span>{Boolean(value) ? "true" : "false"}</span>
+      </label>
+    );
   }
 
-  if (Array.isArray(value)) {
-    if (value.length === 0) return <span style={{ color: "var(--muted)" }}>[]</span>;
-    const itemSchema =
-      schema?.items && typeof schema.items === "object"
-        ? resolveSchemaRef(schema.items as JsonSchemaObject)
+  // Number / integer
+  if (resolved?.type === "integer" || resolved?.type === "number" || typeof value === "number") {
+    return (
+      <input
+        type="number"
+        className="field-input"
+        step={resolved?.type === "integer" ? 1 : "any"}
+        value={typeof value === "number" ? value : ""}
+        onChange={(e) => {
+          const raw = e.target.value;
+          if (raw === "") {
+            onChange(undefined);
+            return;
+          }
+          const num = resolved?.type === "integer" ? Number.parseInt(raw, 10) : Number(raw);
+          if (!Number.isNaN(num)) onChange(num);
+        }}
+      />
+    );
+  }
+
+  // Hex color
+  if (isHexSchema(rawSchema, resolved, value)) {
+    const hex = typeof value === "string" ? value : "#000000";
+    return (
+      <div className="hex-editor">
+        <input
+          type="color"
+          className="color-input"
+          value={isHexColor(hex) ? hex : "#000000"}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <input
+          type="text"
+          className="field-input field-input-sm"
+          value={hex}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </div>
+    );
+  }
+
+  // Typed ID scalar
+  const scalarPrefixes = detectIdPrefixes(rawSchema, resolved, value);
+  if (scalarPrefixes && (resolved?.type === "string" || typeof value === "string" || value === undefined)) {
+    return (
+      <IdPicker
+        value={typeof value === "string" ? value : ""}
+        prefixes={scalarPrefixes}
+        index={index}
+        onChange={(next) => onChange(next || undefined)}
+        onNavigateId={onNavigateId}
+      />
+    );
+  }
+
+  // Array
+  if (resolved?.type === "array" || Array.isArray(value)) {
+    const items = Array.isArray(value) ? value : [];
+    const rawItemSchema =
+      resolved?.items && typeof resolved.items === "object"
+        ? (resolved.items as JsonSchemaObject)
         : undefined;
-    const allPrimitive = value.every((v) => typeof v !== "object" || v === null);
-    if (allPrimitive) {
+    const resolvedItemSchema = rawItemSchema ? resolveSchemaRef(rawItemSchema) : undefined;
+    const itemIdPrefixes = detectIdPrefixes(rawItemSchema, resolvedItemSchema, items[0]);
+    const isObjectItems =
+      resolvedItemSchema?.type === "object" ||
+      items.some((it) => typeof it === "object" && it !== null);
+
+    if (itemIdPrefixes && !isObjectItems) {
+      const candidates = listCandidateIds(index, itemIdPrefixes);
       return (
-        <div className="form-array">
-          {value.map((item, idx) => (
-            <ValueRenderer
-              key={idx}
-              value={item}
-              schema={itemSchema}
-              index={index}
-              onNavigateId={onNavigateId}
-            />
-          ))}
+        <div className="array-editor">
+          <div className="form-array">
+            {items.map((item, idx) => {
+              const idStr = String(item);
+              const exists = targetExists(idStr, index);
+              return (
+                <span key={`${idStr}-${idx}`} className="chip-removable">
+                  <button
+                    type="button"
+                    className={`chip ${exists ? "" : "dangling"}`}
+                    onClick={() => onNavigateId(idStr)}
+                  >
+                    {idStr}
+                  </button>
+                  <button
+                    type="button"
+                    className="chip-remove-btn"
+                    title="Remove"
+                    onClick={() => {
+                      const next = [...items];
+                      next.splice(idx, 1);
+                      onChange(next);
+                    }}
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+          <div className="array-add-row">
+            <select
+              className="field-input field-select"
+              value={newArrayId}
+              onChange={(e) => {
+                const picked = e.target.value;
+                if (!picked) return;
+                onChange([...items, picked]);
+                setNewArrayId("");
+              }}
+            >
+              <option value="">+ Add {itemIdPrefixes.join("/")}:...</option>
+              {candidates.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       );
     }
-    return (
-      <div className="form-object">
-        {value.map((item, idx) => (
-          <div key={idx} className="form-field">
-            <ValueRenderer
-              value={item}
-              schema={itemSchema}
-              index={index}
-              onNavigateId={onNavigateId}
-            />
-          </div>
-        ))}
-      </div>
-    );
-  }
 
-  if (typeof value === "object") {
-    const obj = value as Record<string, unknown>;
-    const propSchemas = schema ? collectSchemaProperties(resolveSchemaRef(schema)) : {};
-    const keys = Object.keys(obj);
     return (
-      <div className="form-object">
-        {keys.map((key) => (
-          <div key={key}>
-            <div className="form-field-label">
-              <span>{key}</span>
+      <div className="array-editor">
+        {items.map((item, idx) => (
+          <div key={idx} className="array-item-row">
+            <div style={{ flex: 1 }}>
+              <FieldEditor
+                value={item}
+                rawSchema={rawItemSchema}
+                resolvedSchema={resolvedItemSchema}
+                index={index}
+                onNavigateId={onNavigateId}
+                onChange={(nextItem) => {
+                  const next = [...items];
+                  next[idx] = nextItem;
+                  onChange(next);
+                }}
+              />
             </div>
-            <ValueRenderer
-              value={obj[key]}
-              schema={propSchemas[key]}
-              index={index}
-              onNavigateId={onNavigateId}
-            />
+            <button
+              type="button"
+              className="btn btn-xs"
+              title="Remove item"
+              onClick={() => {
+                const next = [...items];
+                next.splice(idx, 1);
+                onChange(next);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="btn btn-xs"
+          onClick={() => onChange([...items, defaultForSchema(rawItemSchema)])}
+        >
+          + Add item
+        </button>
+      </div>
+    );
+  }
+
+  // Nested object
+  if (resolved?.type === "object" || (typeof value === "object" && value !== null && !Array.isArray(value))) {
+    const obj = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+    const subProps = resolved ? collectSchemaProperties(resolved) : {};
+    const keys = Array.from(new Set([...Object.keys(subProps), ...Object.keys(obj)]));
+
+    return (
+      <div className="form-object">
+        {keys.map((subKey) => (
+          <div key={subKey} className="form-subrow">
+            <div className="form-subkey">{subKey}</div>
+            <div className="form-subval">
+              <FieldEditor
+                value={obj[subKey]}
+                rawSchema={subProps[subKey]?.raw}
+                resolvedSchema={subProps[subKey]?.resolved}
+                index={index}
+                onNavigateId={onNavigateId}
+                onChange={(nextSub) => {
+                  const nextObj = { ...obj };
+                  if (nextSub === undefined) {
+                    delete nextObj[subKey];
+                  } else {
+                    nextObj[subKey] = nextSub;
+                  }
+                  onChange(nextObj);
+                }}
+              />
+            </div>
           </div>
         ))}
       </div>
     );
   }
 
-  return <span>{String(value)}</span>;
+  // String / default
+  const strVal = typeof value === "string" ? value : value == null ? "" : String(value);
+  const isLong = strVal.length > 80 || strVal.includes("\n");
+  if (isLong) {
+    return (
+      <textarea
+        className="field-input field-textarea"
+        rows={3}
+        value={strVal}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    );
+  }
+  return (
+    <input
+      type="text"
+      className="field-input"
+      value={strVal}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
 }
 
-export function EntityForm({ entity, index, onNavigateId }: EntityFormProps) {
+export function EntityForm({
+  entity,
+  index,
+  issues,
+  onNavigateId,
+  onChangeData,
+}: EntityFormProps) {
   const schema = getSchemaForKind(entity.kind);
-  const schemaProps = collectSchemaProperties(schema);
-  const orderedKeys = [
-    ...Object.keys(schemaProps).filter((k) => k in entity.data),
-    ...Object.keys(entity.data).filter((k) => !(k in schemaProps)),
-  ];
+  const propSchemas = useMemo(
+    () => (schema ? collectSchemaProperties(schema) : {}),
+    [schema],
+  );
+
+  const issuesByField = useMemo(() => {
+    const map = new Map<string, ValidationIssue[]>();
+    for (const issue of issues) {
+      if (issue.entityKey !== entity.key) continue;
+      const top = (issue.fieldPath ?? "").replace(/^\//, "").split(/[./]/)[0] || "_root";
+      const list = map.get(top) ?? [];
+      list.push(issue);
+      map.set(top, list);
+    }
+    return map;
+  }, [issues, entity.key]);
+
+  const orderedKeys: string[] = [];
+  const seen = new Set<string>();
+  for (const key of Object.keys(propSchemas)) {
+    if (DEPRECATED_FIELDS.has(key)) continue;
+    orderedKeys.push(key);
+    seen.add(key);
+  }
+  for (const key of Object.keys(entity.data)) {
+    if (DEPRECATED_FIELDS.has(key) || seen.has(key)) continue;
+    orderedKeys.push(key);
+    seen.add(key);
+  }
 
   return (
     <div className="pane-scroll">
       <div className="form-grid">
         {orderedKeys.map((key) => {
-          const propSchema = schemaProps[key];
-          const description =
-            typeof propSchema?.description === "string" ? propSchema.description : undefined;
+          const val = entity.data[key];
+          const isReadOnly = READONLY_FIELDS.has(key);
+          const fieldIssues = issuesByField.get(key) ?? [];
+
           return (
-            <div key={key} className="form-field">
-              <div className="form-field-label">
-                <span>{key}</span>
-                {description && <span className="form-field-desc">{description.slice(0, 90)}</span>}
+            <div key={key} className="form-row">
+              <div className="form-key" title={String(propSchemas[key]?.resolved.description ?? "")}>
+                {key}
               </div>
-              <ValueRenderer
-                value={entity.data[key]}
-                schema={propSchema}
-                index={index}
-                onNavigateId={onNavigateId}
-              />
+              <div className="form-val">
+                {isReadOnly ? (
+                  <span className="readonly-val">{val === undefined ? "—" : String(val)}</span>
+                ) : (
+                  <FieldEditor
+                    value={val}
+                    rawSchema={propSchemas[key]?.raw}
+                    resolvedSchema={propSchemas[key]?.resolved}
+                    index={index}
+                    onNavigateId={onNavigateId}
+                    onChange={(nextVal) => {
+                      const nextData = { ...entity.data };
+                      if (nextVal === undefined) {
+                        delete nextData[key];
+                      } else {
+                        nextData[key] = nextVal;
+                      }
+                      onChangeData(nextData);
+                    }}
+                  />
+                )}
+                {fieldIssues.map((iss) => (
+                  <div key={iss.id} className={`inline-issue inline-${iss.severity}`}>
+                    {iss.message}
+                  </div>
+                ))}
+              </div>
             </div>
           );
         })}

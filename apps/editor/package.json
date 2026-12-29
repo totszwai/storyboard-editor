@@ -16,7 +16,8 @@
     "@tauri-apps/plugin-dialog": "^2.2.0",
     "@tauri-apps/plugin-fs": "^2.2.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "@storyboard-editor/changes": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

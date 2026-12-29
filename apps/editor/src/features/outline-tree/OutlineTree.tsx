@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type {
   OrderedBookNode,
   OrderedChapterNode,
@@ -11,255 +12,351 @@ export interface OutlineTreeProps {
   index: StoryIndex;
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
-  onSelect: (entityKey: string) => void;
+  onSelect: (key: string) => void;
+  onReorderBook: (seriesId: string, bookId: string, toIndex: number) => void;
+  onMoveChapter: (chapterId: string, toBookId: string, toActId: string | undefined, toIndex: number) => void;
 }
 
-function EntityBadges({
-  entity,
-  errorCount,
-  openNotes,
-}: {
-  entity: StoryEntity;
-  errorCount: number;
-  openNotes: number;
-}) {
-  return (
-    <>
-      {entity.canonStatus && <span className="badge">{entity.canonStatus}</span>}
-      {openNotes > 0 && (
-        <span className="badge badge-note" title="Open notes">
-          {openNotes} note{openNotes === 1 ? "" : "s"}
-        </span>
-      )}
-      {errorCount > 0 && (
-        <span className="badge badge-error" title="Validation issues">
-          {errorCount}
-        </span>
-      )}
-    </>
-  );
-}
+type DragPayload =
+  | { type: "book"; seriesId: string; bookId: string }
+  | { type: "chapter"; chapterId: string };
 
-function EntityRow({
+function TreeNodeButton({
   entity,
-  prefix,
-  indent,
+  label,
   selectedKey,
   errorCountByKey,
-  index,
+  openNoteCountByEntityId,
   onSelect,
+  draggable,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  actions,
 }: {
-  entity: StoryEntity;
-  prefix?: string;
-  indent: number;
+  entity?: StoryEntity;
+  label: string;
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
-  index: StoryIndex;
+  openNoteCountByEntityId: Map<string, number>;
   onSelect: (key: string) => void;
+  draggable?: boolean;
+  onDragStart?: () => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
+  actions?: React.ReactNode;
 }) {
-  const errCount = errorCountByKey.get(entity.key) ?? 0;
-  const openNotes = index.openNoteCountByEntityId.get(entity.id) ?? 0;
+  const key = entity?.key;
+  const isSelected = Boolean(key && key === selectedKey);
+  const errCount = key ? (errorCountByKey.get(key) ?? 0) : 0;
+  const noteCount = entity?.id ? (openNoteCountByEntityId.get(entity.id) ?? 0) : 0;
+
   return (
     <div
-      className={`tree-row ${selectedKey === entity.key ? "selected" : ""}`}
-      style={{ paddingLeft: 6 + indent * 14 }}
-      onClick={() => onSelect(entity.key)}
-      title={entity.path}
+      className={`tree-row ${isSelected ? "selected" : ""}`}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
     >
-      {prefix && <span className="tree-num">{prefix}</span>}
-      <span className="tree-label">{entity.title}</span>
-      <EntityBadges entity={entity} errorCount={errCount} openNotes={openNotes} />
+      <button
+        type="button"
+        className={`tree-item ${isSelected ? "selected" : ""} ${entity ? "" : "missing"}`}
+        disabled={!entity}
+        onClick={() => key && onSelect(key)}
+        title={entity ? entity.path : `Missing entity: ${label}`}
+      >
+        <span className="tree-item-label">{label}</span>
+        {noteCount > 0 && (
+          <span className="badge badge-note" title={`${noteCount} open note(s)`}>
+            {noteCount}
+          </span>
+        )}
+        {errCount > 0 && (
+          <span className="badge badge-err" title={`${errCount} issue(s)`}>
+            {errCount}
+          </span>
+        )}
+      </button>
+      {actions && <span className="tree-actions">{actions}</span>}
     </div>
   );
 }
 
-function ChapterBranch({
+function ChapterSubtree({
   chapter,
-  indent,
+  bookId,
+  actId,
+  chapterIdx,
+  totalChapters,
   selectedKey,
   errorCountByKey,
-  index,
+  openNoteCountByEntityId,
   onSelect,
+  drag,
+  setDrag,
+  onMoveChapter,
 }: {
   chapter: OrderedChapterNode;
-  indent: number;
+  bookId?: string;
+  actId?: string;
+  chapterIdx: number;
+  totalChapters: number;
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
-  index: StoryIndex;
+  openNoteCountByEntityId: Map<string, number>;
   onSelect: (key: string) => void;
+  drag: DragPayload | null;
+  setDrag: (d: DragPayload | null) => void;
+  onMoveChapter: (chapterId: string, toBookId: string, toActId: string | undefined, toIndex: number) => void;
 }) {
+  const title = chapter.entity?.title ?? chapter.chapterId;
+  const label = chapter.displayNumber > 0 ? `Ch ${chapter.displayNumber}: ${title}` : title;
+
   return (
     <div>
-      {chapter.entity ? (
-        <div
-          className={`tree-row ${selectedKey === chapter.entity.key ? "selected" : ""}`}
-          style={{ paddingLeft: 6 + indent * 14 }}
-          onClick={() => onSelect(chapter.entity!.key)}
-          title={chapter.entity.path}
-        >
-          <span className="tree-num">Ch {chapter.displayNumber}</span>
-          <span className="tree-label">{chapter.entity.title}</span>
-          {chapter.draftGenerated && (
-            <span className="badge badge-generated" title={chapter.draftPath}>
-              draft
-            </span>
-          )}
-          <EntityBadges
-            entity={chapter.entity}
-            errorCount={errorCountByKey.get(chapter.entity.key) ?? 0}
-            openNotes={index.openNoteCountByEntityId.get(chapter.entity.id) ?? 0}
-          />
-        </div>
-      ) : (
-        <div className="tree-row" style={{ paddingLeft: 6 + indent * 14 }}>
-          <span className="tree-num">Ch {chapter.displayNumber}</span>
-          <span className="tree-label">{chapter.chapterId}</span>
-          <span className="badge badge-error">missing</span>
-        </div>
-      )}
-
-      {chapter.scenes.map((scene) =>
-        scene.entity ? (
-          <EntityRow
-            key={`${chapter.chapterId}:${scene.sceneId}`}
-            entity={scene.entity}
-            prefix={`${scene.displayNumber}.`}
-            indent={indent + 1}
-            selectedKey={selectedKey}
-            errorCountByKey={errorCountByKey}
-            index={index}
-            onSelect={onSelect}
-          />
-        ) : (
-          <div
-            key={`${chapter.chapterId}:${scene.sceneId}`}
-            className="tree-row"
-            style={{ paddingLeft: 6 + (indent + 1) * 14 }}
-          >
-            <span className="tree-num">{scene.displayNumber}.</span>
-            <span className="tree-label">{scene.sceneId}</span>
-            <span className="badge badge-error">missing</span>
-          </div>
-        ),
-      )}
-
-      {chapter.stateDiff && (
-        <EntityRow
-          entity={chapter.stateDiff}
-          prefix="diff"
-          indent={indent + 1}
-          selectedKey={selectedKey}
-          errorCountByKey={errorCountByKey}
-          index={index}
-          onSelect={onSelect}
-        />
-      )}
-    </div>
-  );
-}
-
-function BookBranch({
-  book,
-  indent,
-  selectedKey,
-  errorCountByKey,
-  index,
-  onSelect,
-}: {
-  book: OrderedBookNode;
-  indent: number;
-  selectedKey: string | null;
-  errorCountByKey: Map<string, number>;
-  index: StoryIndex;
-  onSelect: (key: string) => void;
-}) {
-  return (
-    <div>
-      {book.entity ? (
-        <EntityRow
-          entity={book.entity}
-          prefix={`Bk ${book.displayNumber}`}
-          indent={indent}
-          selectedKey={selectedKey}
-          errorCountByKey={errorCountByKey}
-          index={index}
-          onSelect={onSelect}
-        />
-      ) : (
-        <div className="tree-row" style={{ paddingLeft: 6 + indent * 14 }}>
-          <span className="tree-num">Bk {book.displayNumber}</span>
-          <span className="tree-label">{book.bookId}</span>
-          <span className="badge badge-error">missing</span>
-        </div>
-      )}
-
-      {book.acts.map((act) => (
-        <div key={act.actId}>
-          <div
-            className="tree-row"
-            style={{ paddingLeft: 6 + (indent + 1) * 14, cursor: "default", opacity: 0.85 }}
-          >
-            <span className="tree-num">Act {act.displayNumber}</span>
-            <span className="tree-label">{act.title}</span>
-          </div>
-          {act.chapters.map((chapter) => (
-            <ChapterBranch
-              key={chapter.chapterId}
-              chapter={chapter}
-              indent={indent + 2}
+      <TreeNodeButton
+        entity={chapter.entity}
+        label={label}
+        selectedKey={selectedKey}
+        errorCountByKey={errorCountByKey}
+        openNoteCountByEntityId={openNoteCountByEntityId}
+        onSelect={onSelect}
+        draggable={Boolean(chapter.entity)}
+        onDragStart={() => setDrag({ type: "chapter", chapterId: chapter.chapterId })}
+        onDragOver={(e) => {
+          if (drag?.type === "chapter" && bookId) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (drag?.type === "chapter" && bookId) {
+            e.preventDefault();
+            onMoveChapter(drag.chapterId, bookId, actId, chapterIdx);
+            setDrag(null);
+          }
+        }}
+        actions={
+          bookId && totalChapters > 1 ? (
+            <>
+              {chapterIdx > 0 && (
+                <button
+                  type="button"
+                  className="tree-move-btn"
+                  title="Move chapter up"
+                  onClick={() => onMoveChapter(chapter.chapterId, bookId, actId, chapterIdx - 1)}
+                >
+                  ↑
+                </button>
+              )}
+              {chapterIdx < totalChapters - 1 && (
+                <button
+                  type="button"
+                  className="tree-move-btn"
+                  title="Move chapter down"
+                  onClick={() => onMoveChapter(chapter.chapterId, bookId, actId, chapterIdx + 1)}
+                >
+                  ↓
+                </button>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+      {chapter.scenes.length > 0 && (
+        <div className="tree-indent">
+          {chapter.scenes.map((scene) => (
+            <TreeNodeButton
+              key={scene.sceneId}
+              entity={scene.entity}
+              label={`${scene.displayNumber}. ${scene.entity?.title ?? scene.sceneId}`}
               selectedKey={selectedKey}
               errorCountByKey={errorCountByKey}
-              index={index}
+              openNoteCountByEntityId={openNoteCountByEntityId}
               onSelect={onSelect}
             />
           ))}
         </div>
-      ))}
-
-      {book.chapters.map((chapter) => (
-        <ChapterBranch
-          key={chapter.chapterId}
-          chapter={chapter}
-          indent={indent + 1}
-          selectedKey={selectedKey}
-          errorCountByKey={errorCountByKey}
-          index={index}
-          onSelect={onSelect}
-        />
-      ))}
+      )}
     </div>
   );
 }
 
-function FlatGroup({
-  title,
-  items,
+function BookSubtree({
+  book,
+  seriesId,
+  bookIdx,
+  totalBooks,
   selectedKey,
   errorCountByKey,
-  index,
+  openNoteCountByEntityId,
+  onSelect,
+  drag,
+  setDrag,
+  onReorderBook,
+  onMoveChapter,
+}: {
+  book: OrderedBookNode;
+  seriesId?: string;
+  bookIdx: number;
+  totalBooks: number;
+  selectedKey: string | null;
+  errorCountByKey: Map<string, number>;
+  openNoteCountByEntityId: Map<string, number>;
+  onSelect: (key: string) => void;
+  drag: DragPayload | null;
+  setDrag: (d: DragPayload | null) => void;
+  onReorderBook: (seriesId: string, bookId: string, toIndex: number) => void;
+  onMoveChapter: (chapterId: string, toBookId: string, toActId: string | undefined, toIndex: number) => void;
+}) {
+  const title = book.entity?.title ?? book.bookId;
+  const label = book.displayNumber > 0 ? `Book ${book.displayNumber}: ${title}` : title;
+
+  return (
+    <div>
+      <TreeNodeButton
+        entity={book.entity}
+        label={label}
+        selectedKey={selectedKey}
+        errorCountByKey={errorCountByKey}
+        openNoteCountByEntityId={openNoteCountByEntityId}
+        onSelect={onSelect}
+        draggable={Boolean(seriesId && book.entity)}
+        onDragStart={() => {
+          if (seriesId) setDrag({ type: "book", seriesId, bookId: book.bookId });
+        }}
+        onDragOver={(e) => {
+          if (drag?.type === "book" && seriesId && drag.seriesId === seriesId) {
+            e.preventDefault();
+          } else if (drag?.type === "chapter" && book.acts.length === 0) {
+            e.preventDefault();
+          }
+        }}
+        onDrop={(e) => {
+          if (drag?.type === "book" && seriesId && drag.seriesId === seriesId) {
+            e.preventDefault();
+            onReorderBook(seriesId, drag.bookId, bookIdx);
+            setDrag(null);
+          } else if (drag?.type === "chapter" && book.acts.length === 0) {
+            e.preventDefault();
+            onMoveChapter(drag.chapterId, book.bookId, undefined, book.chapters.length);
+            setDrag(null);
+          }
+        }}
+        actions={
+          seriesId && totalBooks > 1 ? (
+            <>
+              {bookIdx > 0 && (
+                <button
+                  type="button"
+                  className="tree-move-btn"
+                  title="Move book up"
+                  onClick={() => onReorderBook(seriesId, book.bookId, bookIdx - 1)}
+                >
+                  ↑
+                </button>
+              )}
+              {bookIdx < totalBooks - 1 && (
+                <button
+                  type="button"
+                  className="tree-move-btn"
+                  title="Move book down"
+                  onClick={() => onReorderBook(seriesId, book.bookId, bookIdx + 1)}
+                >
+                  ↓
+                </button>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+      <div className="tree-indent">
+        {book.acts.map((act) => (
+          <div key={act.actId}>
+            <div
+              className="tree-act-label"
+              onDragOver={(e) => {
+                if (drag?.type === "chapter") e.preventDefault();
+              }}
+              onDrop={(e) => {
+                if (drag?.type === "chapter") {
+                  e.preventDefault();
+                  onMoveChapter(drag.chapterId, book.bookId, act.actId, act.chapters.length);
+                  setDrag(null);
+                }
+              }}
+            >
+              Act {act.displayNumber}: {act.title}
+            </div>
+            <div className="tree-indent">
+              {act.chapters.map((ch, idx) => (
+                <ChapterSubtree
+                  key={ch.chapterId}
+                  chapter={ch}
+                  bookId={book.bookId}
+                  actId={act.actId}
+                  chapterIdx={idx}
+                  totalChapters={act.chapters.length}
+                  selectedKey={selectedKey}
+                  errorCountByKey={errorCountByKey}
+                  openNoteCountByEntityId={openNoteCountByEntityId}
+                  onSelect={onSelect}
+                  drag={drag}
+                  setDrag={setDrag}
+                  onMoveChapter={onMoveChapter}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+        {book.chapters.map((ch, idx) => (
+          <ChapterSubtree
+            key={ch.chapterId}
+            chapter={ch}
+            bookId={book.bookId}
+            chapterIdx={idx}
+            totalChapters={book.chapters.length}
+            selectedKey={selectedKey}
+            errorCountByKey={errorCountByKey}
+            openNoteCountByEntityId={openNoteCountByEntityId}
+            onSelect={onSelect}
+            drag={drag}
+            setDrag={setDrag}
+            onMoveChapter={onMoveChapter}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EntityGroup({
+  title,
+  entities,
+  selectedKey,
+  errorCountByKey,
+  openNoteCountByEntityId,
   onSelect,
 }: {
   title: string;
-  items: StoryEntity[];
+  entities: StoryEntity[];
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
-  index: StoryIndex;
+  openNoteCountByEntityId: Map<string, number>;
   onSelect: (key: string) => void;
 }) {
-  if (items.length === 0) return null;
+  if (entities.length === 0) return null;
   return (
-    <div className="tree-group">
-      <div className="tree-group-title">
-        {title} ({items.length})
+    <div className="tree-section">
+      <div className="tree-section-title">
+        {title} ({entities.length})
       </div>
-      {items.map((item) => (
-        <EntityRow
-          key={item.key}
-          entity={item}
-          indent={0}
+      {entities.map((entity) => (
+        <TreeNodeButton
+          key={entity.key}
+          entity={entity}
+          label={entity.title}
           selectedKey={selectedKey}
           errorCountByKey={errorCountByKey}
-          index={index}
+          openNoteCountByEntityId={openNoteCountByEntityId}
           onSelect={onSelect}
         />
       ))}
@@ -273,142 +370,164 @@ export function OutlineTree({
   selectedKey,
   errorCountByKey,
   onSelect,
+  onReorderBook,
+  onMoveChapter,
 }: OutlineTreeProps) {
+  const [drag, setDrag] = useState<DragPayload | null>(null);
+  const openNotes = index.openNoteCountByEntityId;
+
   return (
     <div className="pane-scroll">
       {outline.series.length > 0 && (
-        <div className="tree-group">
-          <div className="tree-group-title">Outline</div>
+        <div className="tree-section">
+          <div className="tree-section-title">Story Outline</div>
           {outline.series.map((s) => (
             <div key={s.entity.key}>
-              <EntityRow
+              <TreeNodeButton
                 entity={s.entity}
-                indent={0}
+                label={s.entity.title}
                 selectedKey={selectedKey}
                 errorCountByKey={errorCountByKey}
-                index={index}
+                openNoteCountByEntityId={openNotes}
                 onSelect={onSelect}
               />
-              {s.books.map((book) => (
-                <BookBranch
-                  key={book.bookId}
-                  book={book}
-                  indent={1}
-                  selectedKey={selectedKey}
-                  errorCountByKey={errorCountByKey}
-                  index={index}
-                  onSelect={onSelect}
-                />
-              ))}
+              <div className="tree-indent">
+                {s.books.map((book, idx) => (
+                  <BookSubtree
+                    key={book.bookId}
+                    book={book}
+                    seriesId={s.entity.id}
+                    bookIdx={idx}
+                    totalBooks={s.books.length}
+                    selectedKey={selectedKey}
+                    errorCountByKey={errorCountByKey}
+                    openNoteCountByEntityId={openNotes}
+                    onSelect={onSelect}
+                    drag={drag}
+                    setDrag={setDrag}
+                    onReorderBook={onReorderBook}
+                    onMoveChapter={onMoveChapter}
+                  />
+                ))}
+              </div>
             </div>
           ))}
         </div>
       )}
 
       {outline.unplacedBooks.length > 0 && (
-        <div className="tree-group">
-          <div className="tree-group-title">Books ({outline.unplacedBooks.length})</div>
-          {outline.unplacedBooks.map((book) => (
-            <BookBranch
+        <div className="tree-section">
+          <div className="tree-section-title">Books</div>
+          {outline.unplacedBooks.map((book, idx) => (
+            <BookSubtree
               key={book.bookId}
               book={book}
-              indent={0}
+              bookIdx={idx}
+              totalBooks={outline.unplacedBooks.length}
               selectedKey={selectedKey}
               errorCountByKey={errorCountByKey}
-              index={index}
+              openNoteCountByEntityId={openNotes}
               onSelect={onSelect}
+              drag={drag}
+              setDrag={setDrag}
+              onReorderBook={onReorderBook}
+              onMoveChapter={onMoveChapter}
             />
           ))}
         </div>
       )}
 
       {outline.unplacedChapters.length > 0 && (
-        <div className="tree-group">
-          <div className="tree-group-title">Unplaced Chapters ({outline.unplacedChapters.length})</div>
-          {outline.unplacedChapters.map((chapter) => (
-            <ChapterBranch
-              key={chapter.chapterId}
-              chapter={chapter}
-              indent={0}
+        <div className="tree-section">
+          <div className="tree-section-title">Unplaced Chapters</div>
+          {outline.unplacedChapters.map((ch, idx) => (
+            <ChapterSubtree
+              key={ch.chapterId}
+              chapter={ch}
+              chapterIdx={idx}
+              totalChapters={outline.unplacedChapters.length}
               selectedKey={selectedKey}
               errorCountByKey={errorCountByKey}
-              index={index}
+              openNoteCountByEntityId={openNotes}
               onSelect={onSelect}
+              drag={drag}
+              setDrag={setDrag}
+              onMoveChapter={onMoveChapter}
             />
           ))}
         </div>
       )}
 
-      <FlatGroup
+      <EntityGroup
         title="Unplaced Passages"
-        items={outline.unplacedScenes}
+        entities={outline.unplacedScenes}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
-      <FlatGroup
+      <EntityGroup
         title="Characters"
-        items={outline.characters}
+        entities={outline.characters}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
-      <FlatGroup
+      <EntityGroup
         title="Locations"
-        items={outline.locations}
+        entities={outline.locations}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
-      <FlatGroup
+      <EntityGroup
         title="Factions"
-        items={outline.factions}
+        entities={outline.factions}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
-      <FlatGroup
-        title="Tech & Props"
-        items={outline.techAndProps}
+      <EntityGroup
+        title="Mechs & Props"
+        entities={outline.techAndProps}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
-      <FlatGroup
+      <EntityGroup
         title="Audio"
-        items={outline.audio}
+        entities={outline.audio}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
-      <FlatGroup
+      <EntityGroup
         title="Art"
-        items={outline.art}
+        entities={outline.art}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
-      <FlatGroup
-        title="Legal & IP"
-        items={outline.legal}
+      <EntityGroup
+        title="Legal & Rights"
+        entities={outline.legal}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
-      <FlatGroup
+      <EntityGroup
         title="Other"
-        items={outline.other}
+        entities={outline.other}
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
-        index={index}
+        openNoteCountByEntityId={openNotes}
         onSelect={onSelect}
       />
     </div>
