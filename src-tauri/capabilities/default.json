@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Allow the editor to pick story folders and read/write repository files.",
+  "description": "Allow the editor to pick story folders, read/write repository and app-config files, send change-set webhooks, and run scoped git commands.",
   "windows": [
     "main"
   ],
@@ -9,6 +9,77 @@
     "core:default",
     "dialog:default",
     "fs:default",
+    "http:default",
+    {
+      "identifier": "http:allow-fetch",
+      "allow": [
+        {
+          "url": "http://**"
+        },
+        {
+          "url": "https://**"
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "git-status",
+          "cmd": "git",
+          "args": [
+            "status",
+            "--porcelain"
+          ]
+        },
+        {
+          "name": "git-log",
+          "cmd": "git",
+          "args": [
+            "log",
+            "--format=%H",
+            "-n",
+            "50",
+            "--",
+            {
+              "validator": "^[^\\u0000]+$"
+            }
+          ]
+        },
+        {
+          "name": "git-show",
+          "cmd": "git",
+          "args": [
+            "show",
+            {
+              "validator": "^[0-9a-fA-F]{7,40}:[^\\u0000]+$"
+            }
+          ]
+        },
+        {
+          "name": "git-add",
+          "cmd": "git",
+          "args": [
+            "add",
+            "--",
+            {
+              "validator": "^[^\\u0000]+$"
+            }
+          ]
+        },
+        {
+          "name": "git-commit",
+          "cmd": "git",
+          "args": [
+            "commit",
+            "-m",
+            {
+              "validator": "^[^\\u0000]+$"
+            }
+          ]
+        }
+      ]
+    },
     {
       "identifier": "fs:allow-read-dir",
       "allow": [
