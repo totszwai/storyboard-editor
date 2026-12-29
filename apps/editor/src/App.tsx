@@ -23,6 +23,7 @@ import {
   computeEntityDiff,
   createEmptyPendingChanges,
   findUnreviewedEntities,
+  isAttributedEditItem,
   isNoteChangeItem,
   markEntitiesReviewed,
   mergePendingMoves,
@@ -52,6 +53,10 @@ import {
   createNote,
   reanchorNotesForEntityData,
   replyToNote,
+  replaceRange,
+  setSuggestionFieldValue,
+  evaluateSuggestion,
+  getSuggestionProposedText,
   resolveNoteAnchors,
   setNoteStatus,
   updateNoteAnchorPath,
@@ -941,7 +946,7 @@ export function App() {
       let nextFiles = files;
 
       const hasMovesOrFlags =
-        pending.items.some((i) => i.op === "move" || isNoteChangeItem(i)) ||
+        pending.items.some((i) => i.op === "move" || isNoteChangeItem(i) || isAttributedEditItem(i)) ||
         pending.reviewFlags.length > 0;
       if (hasMovesOrFlags) {
         const mergedPending = mergePendingMoves(persistedPending, pending);
@@ -1044,7 +1049,12 @@ export function App() {
     const effectiveAuthor = author.trim() || "eric";
     pushSnapshot(files, dirtyPaths, pending);
 
-    const res = setNoteStatus(note, status, { resolvedByChangeSet });
+    const res = setNoteStatus(note, status, {
+      resolvedByChangeSet,
+      // Resolving a suggestion without accepting it counts as a rejection.
+      resolution: note.kind === "suggestion" && status === "resolved" ? "rejected" : undefined,
+      resolvedBy: status === "open" ? undefined : effectiveAuthor,
+    });
     const nextFiles = mergeVirtualFiles(files, [res.file]);
     const nextDirty = new Set(dirtyPaths);
     nextDirty.add(res.file.path);
@@ -1070,6 +1080,110 @@ export function App() {
     setDirtyPaths(nextDirty);
     setPending(nextPending);
     setStatusMessage(`Marked ${note.id} as ${status}.`);
+  }
+
+  function handleAcceptSuggestion(note: NoteEntity) {
+    if (!files || !index) return;
+    const current = index.notes.find((n) => n.id === note.id) ?? note;
+    if (current.kind !== "suggestion" || current.status !== "open") return;
+    const state = evaluateSuggestion(current, index);
+    if (!state.target || state.match.status === "stale") {
+      setStatusMessage("Suggestion " + current.id + " is stale and was not applied.");
+      return;
+    }
+    const effectiveAuthor = author.trim() || "eric";
+    const { target } = state;
+    const nextText = replaceRange(target.text, state.match.start, state.match.end, getSuggestionProposedText(current));
+    const entity = target.entity;
+    pushSnapshot(files, dirtyPaths, pending);
+
+    const editRes =
+      target.fieldPath !== "body"
+        ? applyEntityEdit(entity, setSuggestionFieldValue(entity.data, target.fieldPath, nextText), { author: effectiveAuthor })
+        : target.isExternalProse
+          ? applyEntityEdit(entity, entity.data, { author: effectiveAuthor })
+          : applyEntityEdit(entity, entity.data, {
+              author: effectiveAuthor,
+              nextBody: nextText.startsWith("\n") || nextText.length === 0 ? nextText : "\n" + nextText,
+            });
+    const written: VirtualFile[] = [editRes.file];
+    if (target.isExternalProse) written.push({ path: target.filePath, content: nextText });
+
+    const resolved = setNoteStatus(current, "resolved", { resolution: "accepted", resolvedBy: effectiveAuthor });
+    written.push(resolved.file);
+    const nextFiles = mergeVirtualFiles(files, written);
+    const nextDirty = new Set(dirtyPaths);
+    for (const file of written) nextDirty.add(file.path);
+
+    let nextPending = recordEntityEdit(pending, {
+      entityId: entity.id,
+      filePath: target.filePath,
+      beforeData: entity.data,
+      afterData: editRes.nextData,
+      ...(target.fieldPath === "body" ? { beforeBody: target.text, afterBody: nextText } : {}),
+      baseRevision: editRes.baseRevision,
+      newRevision: editRes.newRevision,
+      author: effectiveAuthor,
+      note: "suggested by " + current.author,
+    });
+    nextPending = recordNoteActivity(nextPending, {
+      noteId: current.id,
+      filePath: current.path,
+      action: "resolve",
+      before: { status: current.status },
+      after: { status: "resolved", resolution: "accepted" },
+      author: effectiveAuthor,
+      summary: "accepted suggestion by " + current.author,
+    });
+
+    setFiles(nextFiles);
+    setDirtyPaths(nextDirty);
+    setPending(nextPending);
+    setStatusMessage("Accepted " + current.id + " (suggested by " + current.author + ").");
+  }
+
+  function handleRejectSuggestion(note: NoteEntity, reply?: string) {
+    if (!files || !index) return;
+    const current = index.notes.find((n) => n.id === note.id) ?? note;
+    if (current.status !== "open") return;
+    const effectiveAuthor = author.trim() || "eric";
+    pushSnapshot(files, dirtyPaths, pending);
+
+    const replied = reply ? replyToNote(current, { author: effectiveAuthor, body: reply }) : null;
+    const resolved = setNoteStatus(replied?.note ?? current, "resolved", {
+      resolution: "rejected",
+      resolvedBy: effectiveAuthor,
+    });
+    const nextFiles = mergeVirtualFiles(files, [resolved.file]);
+    const nextDirty = new Set(dirtyPaths);
+    nextDirty.add(resolved.file.path);
+
+    let nextPending = pending;
+    if (reply) {
+      nextPending = recordNoteActivity(nextPending, {
+        noteId: current.id,
+        filePath: current.path,
+        action: "reply",
+        before: { reply_count: current.replies.length },
+        after: { reply_count: current.replies.length + 1, latest_reply: reply },
+        author: effectiveAuthor,
+        summary: "replied to note",
+      });
+    }
+    nextPending = recordNoteActivity(nextPending, {
+      noteId: current.id,
+      filePath: current.path,
+      action: "resolve",
+      before: { status: current.status },
+      after: { status: "resolved", resolution: "rejected" },
+      author: effectiveAuthor,
+      summary: "rejected suggestion by " + current.author,
+    });
+
+    setFiles(nextFiles);
+    setDirtyPaths(nextDirty);
+    setPending(nextPending);
+    setStatusMessage("Rejected " + current.id + ".");
   }
 
   function handleUpdateAnchorPath(note: NoteEntity, anchorIndex: number, nextFieldPath: string) {
@@ -1416,6 +1530,8 @@ export function App() {
                           onReplyNote={handleReplyNote}
                           onSetNoteStatus={handleSetNoteStatus}
                           onUpdateAnchorPath={handleUpdateAnchorPath}
+                          onAcceptSuggestion={handleAcceptSuggestion}
+                          onRejectSuggestion={handleRejectSuggestion}
                         />
                       </div>
                     </div>
@@ -1634,6 +1750,8 @@ export function App() {
                                 setFocusedNoteId(noteId);
                                 setRightPanelOpen(true);
                               }}
+                              onAcceptSuggestion={handleAcceptSuggestion}
+                              onRejectSuggestion={handleRejectSuggestion}
                             />
                           </div>
                           <div className="scene-split-form">
@@ -1686,6 +1804,8 @@ export function App() {
                             setFocusedNoteId(noteId);
                             setRightPanelOpen(true);
                           }}
+                          onAcceptSuggestion={handleAcceptSuggestion}
+                          onRejectSuggestion={handleRejectSuggestion}
                         />
                       )}
 

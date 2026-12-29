@@ -23,6 +23,10 @@ export interface NoteAnchor {
   entity_id: string;
   field_path?: string;
   quote?: string;
+  start?: number;
+  end?: number;
+  prefix?: string;
+  suffix?: string;
 }
 
 export interface NoteReply {

@@ -3,6 +3,7 @@ import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { StoryRepoContext } from "./context.js";
 import { errJson } from "./tools/helpers.js";
+import { registerAcceptSuggestionTool } from "./tools/acceptSuggestion.js";
 import { registerAddNoteTool } from "./tools/addNote.js";
 import { registerCreateEntityTool } from "./tools/createEntity.js";
 import { registerEditBodyTool } from "./tools/editBody.js";
@@ -25,7 +26,7 @@ export const MCP_SERVER_VERSION = "0.1.0";
 /** `review` may read and write notes/review cursors, but never story entities. */
 export type McpRole = "full" | "review";
 
-const STORY_WRITE_TOOLS = ["edit_field", "edit_body", "move_scene", "create_entity"];
+const STORY_WRITE_TOOLS = ["edit_field", "edit_body", "move_scene", "create_entity", "accept_suggestion"];
 
 export function createStoryMcpServer(ctx: StoryRepoContext, role: McpRole = "full"): McpServer {
   const server = new McpServer({
@@ -55,6 +56,7 @@ export function createStoryMcpServer(ctx: StoryRepoContext, role: McpRole = "ful
       registerEditBodyTool(server, ctx);
       registerMoveSceneTool(server, ctx);
       registerCreateEntityTool(server, ctx);
+      registerAcceptSuggestionTool(server, ctx);
     } else {
       denyStoryWriteTools(server);
     }

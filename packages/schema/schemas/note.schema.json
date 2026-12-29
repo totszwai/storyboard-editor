@@ -45,6 +45,24 @@
           "quote": {
             "type": "string",
             "description": "Optional quoted text from the entity the note refers to."
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Optional 0-based offset where the quote starts in the field text, used to re-find it when the quote repeats."
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Optional offset just after the quote."
+          },
+          "prefix": {
+            "type": "string",
+            "description": "Optional text immediately before the quote, used to re-find it when the quote repeats."
+          },
+          "suffix": {
+            "type": "string",
+            "description": "Optional text immediately after the quote, used to re-find it when the quote repeats."
           }
         },
         "additionalProperties": false
@@ -56,7 +74,8 @@
         "review",
         "question",
         "idea",
-        "decision"
+        "decision",
+        "suggestion"
       ]
     },
     "status": {
@@ -96,7 +115,76 @@
         },
         "additionalProperties": false
       }
+    },
+    "proposed_text": {
+      "type": "string",
+      "description": "Suggestion only: replacement text for the quoted span. Empty string means delete the quote."
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "typo",
+        "grammar",
+        "punctuation",
+        "clarity",
+        "pacing",
+        "voice",
+        "continuity",
+        "other"
+      ],
+      "description": "Suggestion only: why the change is proposed."
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "description": "Optional suggestion severity."
+    },
+    "resolution": {
+      "type": "string",
+      "enum": [
+        "accepted",
+        "rejected"
+      ],
+      "description": "Suggestion only: whether the author accepted or rejected it."
+    },
+    "resolved_by": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional id of who resolved the note."
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "suggestion"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "proposed_text",
+          "reason"
+        ],
+        "properties": {
+          "anchors": {
+            "contains": {
+              "required": [
+                "quote"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
 }

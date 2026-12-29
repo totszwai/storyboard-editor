@@ -6,7 +6,8 @@ import {
   type StoryEntity,
   type StoryIndex,
 } from "@storyboard-editor/repo";
-import type { NoteAnchorResolution } from "@storyboard-editor/notes";
+import { evaluateSuggestion, type NoteAnchorResolution } from "@storyboard-editor/notes";
+import { SuggestionCard } from "./SuggestionCard.js";
 import {
   buildCastHints,
   DEFAULT_TTS_SETTINGS,
@@ -33,6 +34,17 @@ export interface ProsePaneProps {
   onChangeEntityBody: (nextBody: string) => void;
   onAddProseNote?: (quote?: string) => void;
   onSelectNote?: (noteId: string) => void;
+  onAcceptSuggestion?: (note: NoteEntity) => void;
+  onRejectSuggestion?: (note: NoteEntity, reply?: string) => void;
+}
+
+interface SuggestionSpan {
+  note: NoteEntity;
+  start: number;
+  end: number;
+  quote: string;
+  isStale: boolean;
+  staleReason?: string;
 }
 
 interface HighlightSegment {
@@ -40,12 +52,14 @@ interface HighlightSegment {
   noteId?: string;
   isOpen?: boolean;
   isReading?: boolean;
+  suggestionId?: string;
 }
 
 function buildHighlightSegments(
   text: string,
   noteRanges: { start: number; end: number; noteId: string; isOpen: boolean }[],
   readingRange?: { start: number; end: number } | null,
+  suggestionRanges: { start: number; end: number; suggestionId: string }[] = [],
 ): HighlightSegment[] {
   const combined: {
     start: number;
@@ -53,12 +67,19 @@ function buildHighlightSegments(
     noteId?: string;
     isOpen?: boolean;
     isReading?: boolean;
+    suggestionId?: string;
   }[] = [];
 
   if (readingRange && readingRange.end > readingRange.start) {
     combined.push({ start: readingRange.start, end: readingRange.end, isReading: true });
   }
+  // Suggestions win over plain note highlights; the reading highlight wins over both.
+  for (const sr of suggestionRanges) {
+    if (readingRange && sr.start < readingRange.end && sr.end > readingRange.start) continue;
+    combined.push(sr);
+  }
   for (const nr of noteRanges) {
+    if (suggestionRanges.some((sr) => nr.start < sr.end && nr.end > sr.start)) continue;
     if (readingRange && nr.start < readingRange.end && nr.end > readingRange.start) continue;
     combined.push(nr);
   }
@@ -78,6 +99,7 @@ function buildHighlightSegments(
       noteId: r.noteId,
       isOpen: r.isOpen,
       isReading: r.isReading,
+      suggestionId: r.suggestionId,
     });
     cursor = r.end;
   }
@@ -154,7 +176,11 @@ export function ProsePane({
   onChangeEntityBody,
   onAddProseNote,
   onSelectNote,
+  onAcceptSuggestion,
+  onRejectSuggestion,
 }: ProsePaneProps) {
+  const [activeSuggestionId, setActiveSuggestionId] = useState<string | null>(null);
+  const [editDespiteSuggestions, setEditDespiteSuggestions] = useState(false);
   const [selectedQuote, setSelectedQuote] = useState("");
   const [showHighlights, setShowHighlights] = useState(false);
   const caretRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
@@ -277,11 +303,40 @@ export function ProsePane({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [ttsSettings.enabled, readableProse, handlePlayOrPause]);
 
+  // Open suggestions on this entity's prose, located in the visible (metadata-stripped) text.
+  const suggestionSpans = useMemo<SuggestionSpan[]>(() => {
+    const spans: SuggestionSpan[] = [];
+    for (const note of proseNotes) {
+      if (note.kind !== "suggestion" || note.status !== "open") continue;
+      const state = evaluateSuggestion(note, index);
+      const anchor = note.anchors.find((a) => a.quote);
+      const quote = anchor?.quote ?? "";
+      if (state.match.status === "matched") {
+        const start = state.match.start - sceneProseStart;
+        if (state.match.end - sceneProseStart <= 0) continue;
+        spans.push({ note, start: Math.max(0, start), end: state.match.end - sceneProseStart, quote, isStale: false });
+      } else {
+        spans.push({ note, start: -1, end: -1, quote, isStale: true, staleReason: state.match.reason });
+      }
+    }
+    return spans;
+  }, [proseNotes, index, sceneProseStart]);
+
+  const suggestionRanges = suggestionSpans
+    .filter((span) => !span.isStale)
+    .map((span) => ({ start: span.start, end: span.end, suggestionId: span.note.id }));
+  const staleSuggestions = suggestionSpans.filter((span) => span.isStale);
+  const activeSuggestion = suggestionSpans.find((span) => span.note.id === activeSuggestionId);
+
+  const showSuggestionHighlights =
+    !editDespiteSuggestions && suggestionSpans.some((span) => !span.isStale);
+
   const highlightRanges = useMemo(() => {
     const out: { start: number; end: number; noteId: string; isOpen: boolean }[] = [];
     for (const note of proseNotes) {
       const res = resolutions?.get(note.id);
       if (!res) continue;
+      if (note.kind === "suggestion") continue;
       for (const a of res.anchors) {
         if (
           a.anchor.entity_id === entity.id &&
@@ -328,10 +383,12 @@ export function ProsePane({
     const readingRange = isReadingActive && playback.activeSentence
       ? { start: playback.activeSentence.start, end: playback.activeSentence.end }
       : null;
+    const showSuggestions = !isReadingActive && suggestionRanges.length > 0;
     const segments = buildHighlightSegments(
       text,
       showHighlights ? highlightRanges : [],
       readingRange,
+      showSuggestions ? suggestionRanges : [],
     );
     return (
       <div className="prose-body prose-highlighted">
@@ -342,6 +399,19 @@ export function ProsePane({
                 key={idx}
                 ref={activeReadingRef}
                 className="prose-mark prose-mark-reading"
+              >
+                {seg.text}
+              </mark>
+            );
+          }
+          if (seg.suggestionId) {
+            const suggestionId = seg.suggestionId;
+            return (
+              <mark
+                key={idx}
+                className={"prose-mark prose-mark-suggestion" + (activeSuggestionId === suggestionId ? " prose-mark-suggestion-active" : "")}
+                title="Suggestion: click to review"
+                onClick={() => setActiveSuggestionId((prev) => (prev === suggestionId ? null : suggestionId))}
               >
                 {seg.text}
               </mark>
@@ -360,6 +430,35 @@ export function ProsePane({
           }
           return <span key={idx}>{seg.text}</span>;
         })}
+      </div>
+    );
+  }
+
+  function renderSuggestionReview() {
+    if (isReadingActive) return null;
+    const cardFor = (span: SuggestionSpan) => (
+      <SuggestionCard
+        key={span.note.id}
+        note={span.note}
+        quote={span.quote}
+        isStale={span.isStale}
+        staleReason={span.staleReason}
+        onAccept={(note) => {
+          onAcceptSuggestion?.(note);
+          setActiveSuggestionId(null);
+        }}
+        onReject={(note, reply) => {
+          onRejectSuggestion?.(note, reply);
+          setActiveSuggestionId(null);
+        }}
+        onClose={span.isStale ? undefined : () => setActiveSuggestionId(null)}
+      />
+    );
+    if (!activeSuggestion && staleSuggestions.length === 0) return null;
+    return (
+      <div className="suggestion-review">
+        {activeSuggestion && !activeSuggestion.isStale && cardFor(activeSuggestion)}
+        {staleSuggestions.map(cardFor)}
       </div>
     );
   }
@@ -398,14 +497,27 @@ export function ProsePane({
             {selectedQuote.length > 40 ? `${selectedQuote.slice(0, 40)}…` : selectedQuote}&rdquo;
           </span>
         )}
-        {canHighlight && highlightRanges.length > 0 && !isReadingActive && (
+        {suggestionRanges.length > 0 && !isReadingActive && (
+          <span className="badge badge-suggestion">{suggestionRanges.length} suggestion{suggestionRanges.length === 1 ? "" : "s"}</span>
+        )}
+        {canHighlight && (highlightRanges.length > 0 || suggestionRanges.length > 0) && !isReadingActive && (
           <button
             type="button"
             className={`btn btn-xs ${showHighlights ? "btn-active" : ""}`}
             style={{ marginLeft: "auto" }}
-            onClick={() => setShowHighlights((prev) => !prev)}
+            onClick={() => {
+              if (showSuggestionHighlights) {
+                setEditDespiteSuggestions(true);
+                setShowHighlights(false);
+                return;
+              }
+              setEditDespiteSuggestions(false);
+              setShowHighlights((prev) => !prev);
+            }}
           >
-            {showHighlights ? "Edit prose" : `View highlights (${highlightRanges.length})`}
+            {showHighlights || showSuggestionHighlights
+              ? "Edit prose"
+              : `View highlights (${highlightRanges.length + suggestionRanges.length})`}
           </button>
         )}
       </div>
@@ -471,7 +583,7 @@ export function ProsePane({
           <div className="empty-state">Prose file "{resolvedScene.sourcePath}" was not found in this folder.</div>
         ) : (
           <div className={`prose-layout ${proseNotes.length > 0 ? "prose-layout-with-margin" : ""}`}>
-            {showHighlights || isReadingActive ? (
+            {showHighlights || isReadingActive || showSuggestionHighlights ? (
               renderHighlightedProse(visibleSceneProse)
             ) : (
               <textarea
@@ -500,6 +612,7 @@ export function ProsePane({
             />
           </div>
         )}
+        {!resolvedScene.missing && renderSuggestionReview()}
       </div>
     );
   }
@@ -535,7 +648,7 @@ export function ProsePane({
     <div className="pane-scroll">
       {renderProseToolbar(true)}
       <div className={`prose-layout ${proseNotes.length > 0 ? "prose-layout-with-margin" : ""}`}>
-        {showHighlights || isReadingActive ? (
+        {showHighlights || isReadingActive || showSuggestionHighlights ? (
           renderHighlightedProse(entity.body)
         ) : (
           <textarea
@@ -558,6 +671,7 @@ export function ProsePane({
           resolutions={resolutions}
           onSelectNote={onSelectNote}
         />
+        {renderSuggestionReview()}
       </div>
     </div>
   );
