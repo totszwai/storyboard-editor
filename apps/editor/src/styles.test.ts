@@ -29,7 +29,10 @@ function collectUsedClasses(): Set<string> {
 
 describe("styles.css", () => {
   it("styles every className used in the editor components", () => {
-    const css = readFileSync(join(srcDir, "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const cssFiles = readdirSync(srcDir, { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".css"))
+      .map((name) => readFileSync(join(srcDir, name), "utf8"));
+    const css = cssFiles.join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
     const styled = new Set([...css.matchAll(/\.([A-Za-z_][\w-]*)/g)].map((match) => match[1]));
     const unstyled = [...collectUsedClasses()].filter((className) => !styled.has(className)).sort();
     expect(unstyled).toEqual([]);
