@@ -221,9 +221,9 @@ export function SettingsSidebar({
                 })
               }
             >
-              <option value="auto">Auto</option>
+              <option value="auto">Auto (recommended)</option>
               <option value="webgpu">WebGPU</option>
-              <option value="wasm">WASM (CPU, recommended)</option>
+              <option value="wasm">WASM (CPU)</option>
             </select>
           </label>
 

@@ -11,25 +11,27 @@ afterEach(() => {
 });
 
 describe("loadTtsSettings backend", () => {
-  it("defaults to wasm when nothing is stored", () => {
+  it("defaults to auto when nothing is stored", () => {
     stubStoredSettings(undefined);
-    expect(loadTtsSettings().backend).toBe("wasm");
+    expect(loadTtsSettings().backend).toBe("auto");
   });
 
-  it("defaults to wasm for settings saved before the backend option existed", () => {
+  it("defaults to auto for settings saved before the backend option existed", () => {
     stubStoredSettings({ enabled: true, narratorVoice: "am_michael", speed: 0.88 });
-    expect(loadTtsSettings().backend).toBe("wasm");
+    expect(loadTtsSettings().backend).toBe("auto");
   });
 
   it("keeps a valid stored backend", () => {
-    stubStoredSettings({ backend: "auto" });
-    expect(loadTtsSettings().backend).toBe("auto");
+    stubStoredSettings({ backend: "wasm" });
+    expect(loadTtsSettings().backend).toBe("wasm");
     stubStoredSettings({ backend: "webgpu" });
     expect(loadTtsSettings().backend).toBe("webgpu");
+    stubStoredSettings({ backend: "auto" });
+    expect(loadTtsSettings().backend).toBe("auto");
   });
 
-  it("falls back to wasm for an invalid backend", () => {
+  it("falls back to auto for an invalid backend", () => {
     stubStoredSettings({ backend: "cuda" });
-    expect(loadTtsSettings().backend).toBe("wasm");
+    expect(loadTtsSettings().backend).toBe("auto");
   });
 });
