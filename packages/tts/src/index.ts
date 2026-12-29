@@ -1,6 +1,7 @@
 export type {
   CastMemberHint,
   SynthesizedAudio,
+  TtsBackend,
   TtsEngine,
   TtsProgress,
   TtsProgressStatus,

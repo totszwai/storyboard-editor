@@ -71,6 +71,7 @@ import { writeFilesToFolder } from "./folderWriter.js";
 import { DEFAULT_PARTICIPANTS, loadParticipants, saveParticipants } from "./participantsConfig.js";
 import type { TtsSettings } from "@storyboard-editor/tts";
 import { loadTtsSettings, saveTtsSettings } from "./features/read-aloud/ttsSettings.js";
+import { getSharedKokoroEngine } from "./features/read-aloud/kokoroEngine.js";
 import { captureEntitySnapshots, getSnapshotBaseline } from "./snapshots.js";
 import {
   commitStoryRepoChanges,
@@ -215,6 +216,9 @@ export function App() {
     setTtsSettings(next);
     saveTtsSettings(next);
   }, []);
+  useEffect(() => {
+    getSharedKokoroEngine().setBackend(ttsSettings.backend);
+  }, [ttsSettings.backend]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [rawParseError, setRawParseError] = useState<string | null>(null);
