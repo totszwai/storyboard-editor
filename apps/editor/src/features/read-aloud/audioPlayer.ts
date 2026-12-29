@@ -36,7 +36,7 @@ export class ReadAloudPlayer {
   private sentences: readonly TtsSentence[] = [];
   private narratorVoice = "am_michael";
   private characterVoices: Readonly<Record<string, string>> = {};
-  private speed = 1.0;
+  private speed = 0.88;
   private currentSynthSpeed = 1.0;
   private state: PlaybackState = {
     status: "idle",

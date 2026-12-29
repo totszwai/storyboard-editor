@@ -8,7 +8,7 @@ export const KOKORO_SAMPLE_RATE = 24_000;
 
 export const DEFAULT_NARRATOR_VOICE = "am_michael";
 
-export const TTS_SPEED_OPTIONS = [0.75, 0.9, 1.0, 1.15, 1.25, 1.5] as const;
+export const TTS_SPEED_OPTIONS = [0.75, 0.88, 0.9, 1.0, 1.15, 1.25, 1.5] as const;
 
 const RAW_VOICES: ReadonlyArray<[string, string, "US" | "UK", "male" | "female"]> = [
   ["am_michael", "Michael", "US", "male"],
@@ -45,7 +45,7 @@ export const KOKORO_VOICES: readonly TtsVoice[] = RAW_VOICES.map(([id, name, reg
 export const DEFAULT_TTS_SETTINGS: TtsSettings = {
   enabled: true,
   narratorVoice: DEFAULT_NARRATOR_VOICE,
-  speed: 1.0,
+  speed: 0.88,
   characterVoices: {},
 };
 
