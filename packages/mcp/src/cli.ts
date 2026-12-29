@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { StoryRepoContext } from "./context.js";
 import { startHttpServer, validateTokens } from "./httpServer.js";
 import { startStdioServer } from "./server.js";
+import { AutoCommitter, readAutoCommitOptions } from "./autoCommit.js";
 
 interface CliArgs {
   repo?: string;
@@ -12,6 +13,7 @@ interface CliArgs {
   port: number;
   readonly: boolean;
   notesOnly: boolean;
+  autoCommit: boolean;
   help: boolean;
 }
 
@@ -23,6 +25,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     port: 3847,
     readonly: false,
     notesOnly: process.env.NOTES_ONLY === "1",
+    autoCommit: false,
     help: false,
   };
 
@@ -34,6 +37,8 @@ function parseCliArgs(argv: string[]): CliArgs {
       args.readonly = true;
     } else if (token === "--notes-only") {
       args.notesOnly = true;
+    } else if (token === "--auto-commit") {
+      args.autoCommit = true;
     } else if (token === "--repo" && argv[i + 1]) {
       args.repo = argv[++i];
     } else if (token.startsWith("--repo=")) {
@@ -78,13 +83,18 @@ function printHelp(): void {
       "storyboard-mcp — Agent MCP server for story-ip-repo-workflow repositories",
       "",
       "Usage:",
-      "  storyboard-mcp --repo <path> [--transport stdio|http] [--host 127.0.0.1] [--port 3847] [--readonly] [--notes-only]",
+      "  storyboard-mcp --repo <path> [--transport stdio|http] [--host 127.0.0.1] [--port 3847] [--readonly] [--notes-only] [--auto-commit]",
       "",
       "Environment variables:",
       "  STORY_REPO       Default story repository path if --repo is omitted",
       "  STORY_MCP_TOKEN  Optional bearer token required for HTTP requests (never logged)",
       "  STORY_MCP_REVIEW_TOKEN  Optional second HTTP bearer token: read and notes only",
       "  NOTES_ONLY       Set to 1 to allow only read and note tools (same as --notes-only)",
+      "  AUTO_COMMIT      Set to 1 to commit story changes after an idle period (same as --auto-commit; off with --readonly)",
+      "  AUTO_COMMIT_IDLE_SEC  Seconds without changes before auto-committing (default 30)",
+      "  AUTO_PUSH        Set to 1 to push auto-commits to the remote branch (default origin main)",
+      "  AUTO_COMMIT_REMOTE / AUTO_COMMIT_BRANCH  Remote and branch to sync with (default origin / main)",
+      "  GIT_CREDENTIALS_FILE  Credentials file for git pull/push (overrides the repo's credential.helper)",
       "",
     ].join("\n"),
   );
@@ -115,6 +125,12 @@ async function main(): Promise<void> {
     notesOnly: args.notesOnly,
   });
 
+  const autoCommitOptions = readAutoCommitOptions(repoRoot, args.autoCommit, args.readonly);
+  if (autoCommitOptions) {
+    const autoCommit = new AutoCommitter(autoCommitOptions);
+    if (await autoCommit.start()) ctx.autoCommit = autoCommit;
+  }
+
   if (args.transport === "http") {
     const token = process.env.STORY_MCP_TOKEN;
     const reviewToken = process.env.STORY_MCP_REVIEW_TOKEN;
@@ -133,7 +149,10 @@ async function main(): Promise<void> {
     );
 
     const shutdown = () => {
-      void running.close().finally(() => process.exit(0));
+      void running
+        .close()
+        .finally(() => ctx.autoCommit?.stop())
+        .finally(() => process.exit(0));
     };
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);
