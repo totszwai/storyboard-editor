@@ -12,6 +12,8 @@ export interface OutlineTreeProps {
   index: StoryIndex;
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
+  unreviewedEntityIds?: Set<string>;
+  activeParticipantName?: string;
   onSelect: (key: string) => void;
   onReorderBook: (seriesId: string, bookId: string, toIndex: number) => void;
   onMoveChapter: (chapterId: string, toBookId: string, toActId: string | undefined, toIndex: number) => void;
@@ -27,6 +29,8 @@ function TreeNodeButton({
   selectedKey,
   errorCountByKey,
   openNoteCountByEntityId,
+  unreviewedEntityIds,
+  activeParticipantName,
   onSelect,
   draggable,
   onDragStart,
@@ -39,6 +43,8 @@ function TreeNodeButton({
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
   openNoteCountByEntityId: Map<string, number>;
+  unreviewedEntityIds?: Set<string>;
+  activeParticipantName?: string;
   onSelect: (key: string) => void;
   draggable?: boolean;
   onDragStart?: () => void;
@@ -50,6 +56,7 @@ function TreeNodeButton({
   const isSelected = Boolean(key && key === selectedKey);
   const errCount = key ? (errorCountByKey.get(key) ?? 0) : 0;
   const noteCount = entity?.id ? (openNoteCountByEntityId.get(entity.id) ?? 0) : 0;
+  const isUnreviewed = Boolean(entity?.id && unreviewedEntityIds?.has(entity.id));
 
   return (
     <div
@@ -67,6 +74,14 @@ function TreeNodeButton({
         title={entity ? entity.path : `Missing entity: ${label}`}
       >
         <span className="tree-item-label">{label}</span>
+        {isUnreviewed && (
+          <span
+            className="badge badge-unrev"
+            title={`Unreviewed by ${activeParticipantName ?? "participant"}`}
+          >
+            unrev
+          </span>
+        )}
         {noteCount > 0 && (
           <span className="badge badge-note" title={`${noteCount} open note(s)`}>
             {noteCount}
@@ -92,6 +107,8 @@ function ChapterSubtree({
   selectedKey,
   errorCountByKey,
   openNoteCountByEntityId,
+  unreviewedEntityIds,
+  activeParticipantName,
   onSelect,
   drag,
   setDrag,
@@ -105,6 +122,8 @@ function ChapterSubtree({
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
   openNoteCountByEntityId: Map<string, number>;
+  unreviewedEntityIds?: Set<string>;
+  activeParticipantName?: string;
   onSelect: (key: string) => void;
   drag: DragPayload | null;
   setDrag: (d: DragPayload | null) => void;
@@ -121,6 +140,8 @@ function ChapterSubtree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNoteCountByEntityId}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
         draggable={Boolean(chapter.entity)}
         onDragStart={() => setDrag({ type: "chapter", chapterId: chapter.chapterId })}
@@ -171,6 +192,8 @@ function ChapterSubtree({
               selectedKey={selectedKey}
               errorCountByKey={errorCountByKey}
               openNoteCountByEntityId={openNoteCountByEntityId}
+              unreviewedEntityIds={unreviewedEntityIds}
+              activeParticipantName={activeParticipantName}
               onSelect={onSelect}
             />
           ))}
@@ -188,6 +211,8 @@ function BookSubtree({
   selectedKey,
   errorCountByKey,
   openNoteCountByEntityId,
+  unreviewedEntityIds,
+  activeParticipantName,
   onSelect,
   drag,
   setDrag,
@@ -201,6 +226,8 @@ function BookSubtree({
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
   openNoteCountByEntityId: Map<string, number>;
+  unreviewedEntityIds?: Set<string>;
+  activeParticipantName?: string;
   onSelect: (key: string) => void;
   drag: DragPayload | null;
   setDrag: (d: DragPayload | null) => void;
@@ -218,6 +245,8 @@ function BookSubtree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNoteCountByEntityId}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
         draggable={Boolean(seriesId && book.entity)}
         onDragStart={() => {
@@ -298,6 +327,8 @@ function BookSubtree({
                   selectedKey={selectedKey}
                   errorCountByKey={errorCountByKey}
                   openNoteCountByEntityId={openNoteCountByEntityId}
+                  unreviewedEntityIds={unreviewedEntityIds}
+                  activeParticipantName={activeParticipantName}
                   onSelect={onSelect}
                   drag={drag}
                   setDrag={setDrag}
@@ -317,6 +348,8 @@ function BookSubtree({
             selectedKey={selectedKey}
             errorCountByKey={errorCountByKey}
             openNoteCountByEntityId={openNoteCountByEntityId}
+            unreviewedEntityIds={unreviewedEntityIds}
+            activeParticipantName={activeParticipantName}
             onSelect={onSelect}
             drag={drag}
             setDrag={setDrag}
@@ -334,6 +367,8 @@ function EntityGroup({
   selectedKey,
   errorCountByKey,
   openNoteCountByEntityId,
+  unreviewedEntityIds,
+  activeParticipantName,
   onSelect,
 }: {
   title: string;
@@ -341,6 +376,8 @@ function EntityGroup({
   selectedKey: string | null;
   errorCountByKey: Map<string, number>;
   openNoteCountByEntityId: Map<string, number>;
+  unreviewedEntityIds?: Set<string>;
+  activeParticipantName?: string;
   onSelect: (key: string) => void;
 }) {
   if (entities.length === 0) return null;
@@ -357,6 +394,8 @@ function EntityGroup({
           selectedKey={selectedKey}
           errorCountByKey={errorCountByKey}
           openNoteCountByEntityId={openNoteCountByEntityId}
+          unreviewedEntityIds={unreviewedEntityIds}
+          activeParticipantName={activeParticipantName}
           onSelect={onSelect}
         />
       ))}
@@ -369,6 +408,8 @@ export function OutlineTree({
   index,
   selectedKey,
   errorCountByKey,
+  unreviewedEntityIds,
+  activeParticipantName,
   onSelect,
   onReorderBook,
   onMoveChapter,
@@ -389,6 +430,8 @@ export function OutlineTree({
                 selectedKey={selectedKey}
                 errorCountByKey={errorCountByKey}
                 openNoteCountByEntityId={openNotes}
+                unreviewedEntityIds={unreviewedEntityIds}
+                activeParticipantName={activeParticipantName}
                 onSelect={onSelect}
               />
               <div className="tree-indent">
@@ -402,6 +445,8 @@ export function OutlineTree({
                     selectedKey={selectedKey}
                     errorCountByKey={errorCountByKey}
                     openNoteCountByEntityId={openNotes}
+                    unreviewedEntityIds={unreviewedEntityIds}
+                    activeParticipantName={activeParticipantName}
                     onSelect={onSelect}
                     drag={drag}
                     setDrag={setDrag}
@@ -427,6 +472,8 @@ export function OutlineTree({
               selectedKey={selectedKey}
               errorCountByKey={errorCountByKey}
               openNoteCountByEntityId={openNotes}
+              unreviewedEntityIds={unreviewedEntityIds}
+              activeParticipantName={activeParticipantName}
               onSelect={onSelect}
               drag={drag}
               setDrag={setDrag}
@@ -449,6 +496,8 @@ export function OutlineTree({
               selectedKey={selectedKey}
               errorCountByKey={errorCountByKey}
               openNoteCountByEntityId={openNotes}
+              unreviewedEntityIds={unreviewedEntityIds}
+              activeParticipantName={activeParticipantName}
               onSelect={onSelect}
               drag={drag}
               setDrag={setDrag}
@@ -464,6 +513,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
       <EntityGroup
@@ -472,6 +523,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
       <EntityGroup
@@ -480,6 +533,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
       <EntityGroup
@@ -488,6 +543,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
       <EntityGroup
@@ -496,6 +553,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
       <EntityGroup
@@ -504,6 +563,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
       <EntityGroup
@@ -512,6 +573,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
       <EntityGroup
@@ -520,6 +583,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
       <EntityGroup
@@ -528,6 +593,8 @@ export function OutlineTree({
         selectedKey={selectedKey}
         errorCountByKey={errorCountByKey}
         openNoteCountByEntityId={openNotes}
+        unreviewedEntityIds={unreviewedEntityIds}
+        activeParticipantName={activeParticipantName}
         onSelect={onSelect}
       />
     </div>

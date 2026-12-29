@@ -1,8 +1,11 @@
+import { createSchemaValidator, type SchemaValidationIssue } from "@storyboard-editor/schema";
 import { deepEqual, diffEntityFields } from "./diff.js";
+import { formatChangeSetId } from "./webhook.js";
 import type {
   ChangeItem,
   ChangeSetPayload,
   EditChangeItem,
+  EntityDiffSummary,
   MoveChangeItem,
   PendingChangesState,
 } from "./types.js";
@@ -134,7 +137,8 @@ export function recordMove(
   };
 
   const flagSet = new Set(state.reviewFlags);
-  const autoFlags = params.reviewFlags ?? buildMoveReviewFlags(params.entityId, params.fromParent, params.toParent);
+  const autoFlags =
+    params.reviewFlags ?? buildMoveReviewFlags(params.entityId, params.fromParent, params.toParent);
   for (const flag of autoFlags) {
     flagSet.add(flag);
   }
@@ -159,9 +163,8 @@ export function buildChangeSet(
   options: BuildChangeSetOptions,
 ): ChangeSetPayload {
   const createdAt = options.createdAt ?? new Date().toISOString();
-  const slugTime = createdAt.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const id = options.id ?? `cs-${slugTime}`.replace(/^cs-/, "cs:");
-  const notify = options.notify && options.notify.length > 0 ? options.notify : ["fable"];
+  const id = options.id ?? formatChangeSetId(new Date(createdAt), 1);
+  const notify = options.notify && options.notify.length > 0 ? Array.from(new Set(options.notify)) : ["fable"];
 
   return {
     id,
@@ -173,4 +176,61 @@ export function buildChangeSet(
     changes: state.items,
     ...(state.reviewFlags.length > 0 ? { review_flags: state.reviewFlags } : {}),
   };
+}
+
+export function buildChangeSetFromDiffs(
+  diffs: EntityDiffSummary[],
+  pending: PendingChangesState,
+  options: BuildChangeSetOptions,
+): ChangeSetPayload {
+  const createdAt = options.createdAt ?? new Date().toISOString();
+  const items: ChangeItem[] = [];
+
+  for (const diff of diffs) {
+    const newRevision = Math.max(1, diff.entity.revision);
+    for (const delta of diff.fieldDeltas) {
+      items.push({
+        op: "edit",
+        entity_id: diff.entity.id,
+        file_path: diff.entity.path,
+        base_revision: diff.cursorRevision,
+        new_revision: newRevision,
+        field_path: delta.fieldPath,
+        before: delta.before,
+        after: delta.after,
+        author: options.author,
+        timestamp: createdAt,
+      });
+    }
+    if (diff.bodyChanged) {
+      items.push({
+        op: "edit",
+        entity_id: diff.entity.id,
+        file_path: diff.entity.path,
+        base_revision: diff.cursorRevision,
+        new_revision: newRevision,
+        field_path: "body",
+        before: diff.bodyBefore ?? "",
+        after: diff.bodyAfter ?? diff.entity.body,
+        author: options.author,
+        timestamp: createdAt,
+      });
+    }
+  }
+
+  for (const item of pending.items) {
+    if (item.op === "move") {
+      items.push(item);
+    }
+  }
+
+  return buildChangeSet(
+    { items, reviewFlags: pending.reviewFlags },
+    { ...options, createdAt },
+  );
+}
+
+export function validateChangeSet(payload: ChangeSetPayload): SchemaValidationIssue[] {
+  const validator = createSchemaValidator();
+  return validator.validate("change-set", payload);
 }

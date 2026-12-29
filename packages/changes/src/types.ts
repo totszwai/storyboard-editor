@@ -43,3 +43,75 @@ export interface PendingChangesState {
   items: ChangeItem[];
   reviewFlags: string[];
 }
+
+export interface ParticipantConfig {
+  id: string;
+  name: string;
+  webhookUrl: string;
+  secret: string;
+  enabled: boolean;
+}
+
+export interface ReviewCursor {
+  last_reviewed_revision: number;
+  last_reviewed_at: string;
+}
+
+export type ReviewsMap = Record<string, Record<string, ReviewCursor>>;
+
+export interface ReviewEntitySnapshot {
+  id: string;
+  path: string;
+  title: string;
+  kind: string;
+  revision: number;
+  data: Record<string, unknown>;
+  body: string;
+  legacyLastReviewedRevision?: number;
+}
+
+export interface UnreviewedEntity {
+  entity: ReviewEntitySnapshot;
+  cursorRevision: number;
+  cursorSource: "reviews.json" | "legacy" | "none";
+}
+
+export interface EntityBaseline {
+  data: Record<string, unknown>;
+  body: string;
+  revision: number;
+  source: "git" | "snapshot" | "none";
+}
+
+export interface TextDiffLine {
+  kind: "context" | "add" | "remove";
+  text: string;
+}
+
+export interface EntityDiffSummary {
+  entity: ReviewEntitySnapshot;
+  cursorRevision: number;
+  baselineSource: EntityBaseline["source"];
+  fieldDeltas: { fieldPath: string; before: unknown; after: unknown }[];
+  bodyChanged: boolean;
+  bodyBefore?: string;
+  bodyAfter?: string;
+  bodyDiffLines: TextDiffLine[];
+}
+
+export interface WebhookDeliveryResult {
+  participantId: string;
+  participantName: string;
+  webhookUrl: string;
+  status: "sent" | "failed" | "skipped";
+  httpStatus?: number;
+  error?: string;
+  corsWarning?: boolean;
+  sentAt: string;
+}
+
+export interface ChangeSetLogEntry {
+  filePath: string;
+  payload: ChangeSetPayload;
+  deliveries?: WebhookDeliveryResult[];
+}
