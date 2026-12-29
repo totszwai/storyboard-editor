@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { NoteReplyInput } from "./NoteReplyInput.js";
 import type { NoteAnchor, NoteEntity, StoryEntity } from "@storyboard-editor/repo";
 import {
   NOTE_KINDS,
@@ -294,20 +295,11 @@ export function NotesPanel({
               )}
 
               <div className="note-reply-box">
-                <input
-                  type="text"
-                  className="field-input field-input-xs"
+                <NoteReplyInput
                   placeholder="Write a reply..."
                   value={replyDrafts[note.id] ?? ""}
-                  onChange={(e) =>
-                    setReplyDrafts((prev) => ({ ...prev, [note.id]: e.target.value }))
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSubmitReply(note);
-                    }
-                  }}
+                  onChange={(value) => setReplyDrafts((prev) => ({ ...prev, [note.id]: value }))}
+                  onSubmit={() => handleSubmitReply(note)}
                 />
                 <button
                   type="button"

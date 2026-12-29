@@ -873,8 +873,20 @@ html, body, #root {
   font-size: 11px;
 }
 
+.field-input.note-reply-input {
+  display: block;
+  flex: 0 0 100%;
+  width: 100%;
+  line-height: 1.45;
+  min-height: calc(4.35em + 8px);
+  max-height: calc(14.5em + 8px);
+  overflow-y: auto;
+  resize: vertical;
+}
+
 .note-reply-box {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
   align-items: center;

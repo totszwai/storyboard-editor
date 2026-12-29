@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { NoteReplyInput } from "../notes-panel/NoteReplyInput.js";
 import type { NoteEntity } from "@storyboard-editor/repo";
 import { getSuggestionProposedText } from "@storyboard-editor/notes";
 
@@ -43,16 +44,16 @@ export function SuggestionCard({ note, quote, isStale, staleReason, onAccept, on
       )}
       {note.status === "open" && (
         <div className="suggestion-actions">
+          <NoteReplyInput
+            placeholder="Optional reply on reject..."
+            value={reply}
+            onChange={setReply}
+            onSubmit={() => onReject(note, reply.trim() || undefined)}
+            submitOnEnter={false}
+          />
           <button type="button" className="btn btn-xs btn-primary" disabled={isStale} onClick={() => onAccept(note)}>
             Accept
           </button>
-          <input
-            type="text"
-            className="field-input field-input-xs"
-            placeholder="Optional reply on reject..."
-            value={reply}
-            onChange={(e) => setReply(e.target.value)}
-          />
           <button type="button" className="btn btn-xs" onClick={() => onReject(note, reply.trim() || undefined)}>
             Reject
           </button>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { NoteReplyInput } from "../notes-panel/NoteReplyInput.js";
 import type { NoteEntity, StoryIndex } from "@storyboard-editor/repo";
 import { SuggestionCard } from "../prose-pane/SuggestionCard.js";
 import {
@@ -321,20 +322,11 @@ export function NotesInbox({
                 )}
 
                 <div className="note-reply-box">
-                  <input
-                    type="text"
-                    className="field-input field-input-xs"
+                  <NoteReplyInput
                     placeholder="Write a reply..."
                     value={replyDrafts[note.id] ?? ""}
-                    onChange={(e) =>
-                      setReplyDrafts((prev) => ({ ...prev, [note.id]: e.target.value }))
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSubmitReply(note);
-                      }
-                    }}
+                    onChange={(value) => setReplyDrafts((prev) => ({ ...prev, [note.id]: value }))}
+                    onSubmit={() => handleSubmitReply(note)}
                   />
                   <button
                     type="button"
