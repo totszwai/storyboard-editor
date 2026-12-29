@@ -245,7 +245,7 @@ export function App() {
   // Tabs & active view state
   const [tabs, setTabs] = useState<EditorTabItem[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
-  const [sceneViewMode, setSceneViewMode] = useState<EditorSubView>("split");
+  const [sceneViewMode, setSceneViewMode] = useState<EditorSubView>("prose");
   const [entityViewMode, setEntityViewMode] = useState<EditorSubView>("form");
 
   // Phase 3 state
@@ -1645,13 +1645,6 @@ export function App() {
                             <>
                               <button
                                 type="button"
-                                className={`view-pill ${currentViewMode === "split" ? "active" : ""}`}
-                                onClick={() => setSceneViewMode("split")}
-                              >
-                                Split
-                              </button>
-                              <button
-                                type="button"
                                 className={`view-pill ${currentViewMode === "prose" ? "active" : ""}`}
                                 onClick={() => setSceneViewMode("prose")}
                               >
@@ -1663,6 +1656,13 @@ export function App() {
                                 onClick={() => setSceneViewMode("form")}
                               >
                                 Fields
+                              </button>
+                              <button
+                                type="button"
+                                className={`view-pill ${currentViewMode === "split" ? "active" : ""}`}
+                                onClick={() => setSceneViewMode("split")}
+                              >
+                                Split
                               </button>
                               <button
                                 type="button"
