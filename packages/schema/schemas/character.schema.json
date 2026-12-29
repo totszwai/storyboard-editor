@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "character.schema.json",
+  "title": "Character Sheet",
+  "description": "Frontmatter schema for bible/characters/<slug>.md.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "role",
+    "core_want",
+    "internal_flaw",
+    "visual_anchor",
+    "expression_and_voice"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/CharId"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "aliases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "role": {
+      "type": "string",
+      "minLength": 1
+    },
+    "age": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "faction_id": {
+      "$ref": "common.schema.json#/$defs/FactionId"
+    },
+    "core_want": {
+      "type": "string",
+      "minLength": 1
+    },
+    "internal_flaw": {
+      "type": "string",
+      "minLength": 1
+    },
+    "wound_or_fear": {
+      "type": "string"
+    },
+    "soft_spot": {
+      "type": "string"
+    },
+    "secrets_known": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "secrets_hidden_from_them": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "visual_anchor": {
+      "type": "object",
+      "required": [
+        "height_cm",
+        "build",
+        "silhouette_markers",
+        "hex_palette",
+        "wardrobe_default"
+      ],
+      "properties": {
+        "height_cm": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 500
+        },
+        "relative_scale": {
+          "type": "string"
+        },
+        "build": {
+          "type": "string",
+          "minLength": 1
+        },
+        "silhouette_markers": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "hex_palette": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "common.schema.json#/$defs/HexColor"
+          }
+        },
+        "wardrobe_default": {
+          "type": "string",
+          "minLength": 1
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "variant_id",
+              "label"
+            ],
+            "properties": {
+              "variant_id": {
+                "$ref": "common.schema.json#/$defs/VariantRef"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "notes": {
+                "type": "string"
+              },
+              "asset_ref": {
+                "$ref": "common.schema.json#/$defs/AssetRef"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "expression_and_voice": {
+      "type": "object",
+      "required": [
+        "mask_vs_real",
+        "speech_rhythm_shift"
+      ],
+      "properties": {
+        "expression_sheet_ref": {
+          "$ref": "common.schema.json#/$defs/AssetRef"
+        },
+        "core_expressions": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Up to 8 core expressions with physical tells.",
+          "items": {
+            "type": "object",
+            "required": [
+              "emotion",
+              "tell"
+            ],
+            "properties": {
+              "emotion": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tell": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "physical_tells": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mask_vs_real": {
+          "type": "string",
+          "minLength": 1
+        },
+        "speech_rhythm_shift": {
+          "type": "string",
+          "minLength": 1
+        },
+        "voice_casting_id": {
+          "$ref": "common.schema.json#/$defs/VoiceId"
+        },
+        "motif_id": {
+          "$ref": "common.schema.json#/$defs/MotifId"
+        }
+      },
+      "additionalProperties": false
+    },
+    "asset_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/AssetRef"
+      }
+    }
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-manifest.schema.json",
+  "title": "Binary-Free Art Manifest",
+  "description": "Schema for art/manifest.json mapping canonical IDs and @variants to external reference sheets.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "style_bible_path",
+    "assets"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/SeriesId"
+    },
+    "style_bible_path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "asset_id",
+          "entity_ref",
+          "asset_type",
+          "path",
+          "sha256",
+          "status"
+        ],
+        "properties": {
+          "asset_id": {
+            "$ref": "common.schema.json#/$defs/AssetId"
+          },
+          "entity_ref": {
+            "$ref": "common.schema.json#/$defs/VariantRef"
+          },
+          "asset_type": {
+            "type": "string",
+            "enum": [
+              "turnaround",
+              "expression-sheet",
+              "environment-plate",
+              "prop-sheet",
+              "mech-ortho",
+              "key-art",
+              "color-script",
+              "concept"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "$ref": "common.schema.json#/$defs/Sha256"
+          },
+          "hex_palette": {
+            "type": "array",
+            "items": {
+              "$ref": "common.schema.json#/$defs/HexColor"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "wip",
+              "locked",
+              "archived"
+            ]
+          },
+          "provenance": {
+            "$ref": "common.schema.json#/$defs/Provenance"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

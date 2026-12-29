@@ -1,0 +1,28 @@
+{
+  "name": "storyboard-editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Visual navigator and editor for story-ip-repo-workflow canonical story repositories.",
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @storyboard-editor/editor dev",
+    "build": "pnpm -r build",
+    "test": "vitest run",
+    "typecheck": "pnpm -r typecheck",
+    "desktop": "tauri dev",
+    "desktop:build": "tauri build",
+    "version:bump": "node scripts/bump-version.mjs",
+    "schema:sync": "node scripts/sync-schemas.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0",
+    "@types/node": "^22.14.0",
+    "shx": "^0.4.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

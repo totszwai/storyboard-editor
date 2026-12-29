@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chain-of-title.schema.json",
+  "title": "Chain of Title & Authorship Audit",
+  "description": "Frontmatter schema for legal-and-ip/chain-of-title.md.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "records"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/SeriesId"
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "target_id",
+          "title",
+          "provenance"
+        ],
+        "properties": {
+          "target_id": {
+            "$ref": "common.schema.json#/$defs/EntityId"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "provenance": {
+            "$ref": "common.schema.json#/$defs/Provenance"
+          },
+          "git_audit_commit": {
+            "type": "string",
+            "description": "Git commit SHA proving human authorship history."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

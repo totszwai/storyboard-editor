@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scene-card.schema.json",
+  "title": "Swappable Scene Card",
+  "description": "Frontmatter schema for chapters/<chapter-slug>/scenes/<slug>.md or drafts/passages/<slug>.md. The scene card may also live as YAML frontmatter at the top of the prose file itself; in that case prose_file may point to the same file or be omitted.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "pov",
+    "time_of_day",
+    "goal",
+    "conflict",
+    "turn",
+    "staging",
+    "audio_cue"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/SceneId"
+    },
+    "chapter_id": {
+      "$ref": "common.schema.json#/$defs/ChapterId",
+      "description": "Omit while scene lives in unplaced drafts/passages."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pov": {
+      "$ref": "common.schema.json#/$defs/CharId"
+    },
+    "story_day": {
+      "type": "string",
+      "description": "Relative timeline marker, e.g. Day 1."
+    },
+    "time_of_day": {
+      "type": "string",
+      "minLength": 1
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "conflict": {
+      "type": "string",
+      "minLength": 1
+    },
+    "turn": {
+      "type": "string",
+      "minLength": 1
+    },
+    "emotional_shift": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "externalization_cue": {
+      "type": "string",
+      "description": "One-line visual/behavioral tell showing subtext without exposition."
+    },
+    "medium_budget_tag": {
+      "$ref": "common.schema.json#/$defs/MediumBudgetTag"
+    },
+    "continuity_hooks": {
+      "type": "object",
+      "properties": {
+        "plants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "payoffs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "staging": {
+      "type": "object",
+      "description": "Consolidated Director + Technical Art staging block.",
+      "required": [
+        "location",
+        "lighting_weather",
+        "blocking_entry_exit",
+        "money_shots"
+      ],
+      "properties": {
+        "location": {
+          "$ref": "common.schema.json#/$defs/VariantRef"
+        },
+        "active_assets": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/VariantRef"
+          },
+          "description": "Characters, mechs, and props on screen with optional @variant."
+        },
+        "lighting_weather": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blocking_entry_exit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "money_shots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "action_spine": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional beat-by-beat physical choreography spine for fights/chases."
+        }
+      },
+      "additionalProperties": false
+    },
+    "audio_cue": {
+      "type": "object",
+      "description": "Composer & sound-design 4-line cue block.",
+      "required": [
+        "motifs",
+        "energy_silence_arc",
+        "plot_sfx"
+      ],
+      "properties": {
+        "motifs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "motif_id",
+              "treatment"
+            ],
+            "properties": {
+              "motif_id": {
+                "$ref": "common.schema.json#/$defs/MotifId"
+              },
+              "treatment": {
+                "type": "string",
+                "minLength": 1,
+                "description": "e.g. enters solo, clashes with motif:rival"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "energy_silence_arc": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dynamic arc including hard silences."
+        },
+        "diegetic_music": {
+          "type": "string",
+          "description": "In-world song ID or [TBD-song:<id>], or 'none'."
+        },
+        "plot_sfx": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "prose_file": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The file holding the scene's prose (markdown). Relative path from the repo root (e.g. drafts/passages/08-cistern-walkway-chase.md) or from the scene card's own folder. May point to the scene card's own file when the card is YAML frontmatter at the top of its prose file; may be omitted in that case (the prose is the body below the frontmatter)."
+    },
+    "narration": {
+      "type": "object",
+      "description": "Optional text-to-voice narration hints for readers/audiobook engines. Dialogue speakers are resolved from normal prose attribution (see SKILL.md dialogue-speaker convention); no inline speaker tags are required.",
+      "properties": {
+        "narrator_voice": {
+          "$ref": "common.schema.json#/$defs/VoiceId",
+          "description": "Voice for narration paragraphs, e.g. voice:narrator."
+        },
+        "cast_voices": {
+          "type": "array",
+          "description": "Characters who speak in this scene and the voice each one uses.",
+          "items": {
+            "type": "object",
+            "required": [
+              "char",
+              "voice"
+            ],
+            "properties": {
+              "char": {
+                "$ref": "common.schema.json#/$defs/CharId"
+              },
+              "voice": {
+                "$ref": "common.schema.json#/$defs/VoiceId"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "notes": {
+          "type": "string",
+          "description": "Pacing, tone, and delivery notes for the reader (e.g. comms filtering, whispered lines, hard silences)."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

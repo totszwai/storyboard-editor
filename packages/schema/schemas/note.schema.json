@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "note.schema.json",
+  "title": "Shared Review Note",
+  "description": "YAML frontmatter of a shared agent/human note in the story repo's top-level .notes/ folder (file .notes/<slug>.md; repo metadata, outside canon). One markdown file per note; the note text is the markdown body below the frontmatter.",
+  "type": "object",
+  "required": [
+    "id",
+    "author",
+    "created_at",
+    "anchors",
+    "kind",
+    "status"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/NoteId"
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Who wrote the note, e.g. fable, arty, eric."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "anchors": {
+      "type": "array",
+      "minItems": 1,
+      "description": "What the note is attached to: one or more entities, optionally narrowed to a field path or a quoted passage.",
+      "items": {
+        "type": "object",
+        "required": [
+          "entity_id"
+        ],
+        "properties": {
+          "entity_id": {
+            "$ref": "common.schema.json#/$defs/EntityId"
+          },
+          "field_path": {
+            "type": "string",
+            "description": "Optional dot/JSON-pointer path to the frontmatter field the note is about."
+          },
+          "quote": {
+            "type": "string",
+            "description": "Optional quoted text from the entity the note refers to."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "review",
+        "question",
+        "idea",
+        "decision"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "open",
+        "resolved",
+        "wontfix"
+      ]
+    },
+    "resolved_by_change_set": {
+      "$ref": "common.schema.json#/$defs/ChangeSetId",
+      "description": "Optional change-set that resolved the note."
+    },
+    "replies": {
+      "type": "array",
+      "description": "Optional threaded replies to the note, in chronological order.",
+      "items": {
+        "type": "object",
+        "required": [
+          "author",
+          "created_at",
+          "body"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "minLength": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

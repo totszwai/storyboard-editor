@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "location.schema.json",
+  "title": "Location / Environment Sheet",
+  "description": "Frontmatter schema for bible/locations/<slug>.md.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "visual_anchor"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/LocId"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "region": {
+      "type": "string"
+    },
+    "role_in_story": {
+      "type": "string"
+    },
+    "visual_anchor": {
+      "type": "object",
+      "required": [
+        "landmarks",
+        "sightlines",
+        "default_lighting",
+        "default_weather"
+      ],
+      "properties": {
+        "landmarks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "sightlines": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "default_lighting": {
+          "type": "string",
+          "minLength": 1
+        },
+        "default_weather": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hex_palette": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/HexColor"
+          }
+        },
+        "scale_notes": {
+          "type": "string"
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "variant_id",
+              "label"
+            ],
+            "properties": {
+              "variant_id": {
+                "$ref": "common.schema.json#/$defs/VariantRef"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "staging_notes": {
+      "type": "object",
+      "properties": {
+        "entry_exits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bottlenecks_hazards": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "audio_profile": {
+      "type": "object",
+      "properties": {
+        "ambience_sfx_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/SfxId"
+          }
+        },
+        "acoustic_character": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "asset_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/AssetRef"
+      }
+    }
+  }
+}

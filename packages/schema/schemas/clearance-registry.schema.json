@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clearance-registry.schema.json",
+  "title": "IP & Story Clearance Registry",
+  "description": "Frontmatter schema for legal-and-ip/clearance-registry.md.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "pre_production_gate",
+    "entries"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/SeriesId"
+    },
+    "pre_production_gate": {
+      "type": "string",
+      "enum": [
+        "not-started",
+        "in-review",
+        "cleared-for-production",
+        "blocked"
+      ]
+    },
+    "flagged_real_world_refs": {
+      "type": "array",
+      "description": "Any real brands, lyrics, or real people flagged for removal or licensing.",
+      "items": {
+        "type": "object",
+        "required": [
+          "reference",
+          "kind",
+          "location_ref",
+          "disposition"
+        ],
+        "properties": {
+          "reference": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "brand",
+              "lyrics",
+              "real-person",
+              "other"
+            ]
+          },
+          "location_ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "remove",
+              "replace",
+              "license",
+              "cleared-fair-use"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "term",
+          "category",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/TermId"
+          },
+          "term": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "title",
+              "character",
+              "faction",
+              "location",
+              "tech-term",
+              "brand-imprint"
+            ]
+          },
+          "linked_entity_id": {
+            "$ref": "common.schema.json#/$defs/EntityId"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "cleared",
+              "conflict-renamed"
+            ]
+          },
+          "checked_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "markets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "nice_classes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 45
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

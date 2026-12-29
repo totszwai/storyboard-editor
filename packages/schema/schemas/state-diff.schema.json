@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "state-diff.schema.json",
+  "title": "Chapter State Diff",
+  "description": "Frontmatter schema for chapters/<chapter-slug>/state.md (strict delta vs. previous chapter).",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "chapter_id",
+    "timeline_advance"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/DiffId"
+    },
+    "chapter_id": {
+      "$ref": "common.schema.json#/$defs/ChapterId"
+    },
+    "timeline_advance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "visual_deltas": {
+      "type": "array",
+      "description": "Explicit visual state changes including left/right side.",
+      "items": {
+        "type": "object",
+        "required": [
+          "entity_id",
+          "change",
+          "persistent"
+        ],
+        "properties": {
+          "entity_id": {
+            "$ref": "common.schema.json#/$defs/VariantRef"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "center",
+              "full",
+              "n/a"
+            ]
+          },
+          "change": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new_variant": {
+            "$ref": "common.schema.json#/$defs/VariantRef"
+          },
+          "persistent": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "audio_deltas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "detail"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "song-introduced",
+              "motif-mutation",
+              "persistent-voice-sfx"
+            ]
+          },
+          "target_id": {
+            "$ref": "common.schema.json#/$defs/EntityId"
+          },
+          "heard_by": {
+            "type": "array",
+            "items": {
+              "$ref": "common.schema.json#/$defs/CharId"
+            }
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "character_deltas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "char_id",
+          "category",
+          "detail"
+        ],
+        "properties": {
+          "char_id": {
+            "$ref": "common.schema.json#/$defs/CharId"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "injury",
+              "gear",
+              "skill",
+              "secret-learned",
+              "location",
+              "status"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "relationship_deltas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "pair",
+          "shift"
+        ],
+        "properties": {
+          "pair": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "$ref": "common.schema.json#/$defs/CharId"
+            }
+          },
+          "shift": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "faction_deltas": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "resolved_threads": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

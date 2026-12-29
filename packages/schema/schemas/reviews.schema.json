@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "reviews.schema.json",
+  "title": "Per-Agent Review Cursors",
+  "description": "Schema for .story-editor/reviews.json in the story repo. Per-agent review cursors are the source of truth for what each agent has reviewed: an object mapping agent id -> entity id -> the last revision that agent reviewed and when. Change-set diffs are computed against git from each agent's cursor revision.",
+  "type": "object",
+  "propertyNames": {
+    "type": "string",
+    "minLength": 1,
+    "description": "Agent id, e.g. fable, beatrix, arty."
+  },
+  "additionalProperties": {
+    "type": "object",
+    "description": "Map of entity id -> review cursor for this agent.",
+    "propertyNames": {
+      "$ref": "common.schema.json#/$defs/EntityId"
+    },
+    "additionalProperties": {
+      "type": "object",
+      "required": [
+        "last_reviewed_revision",
+        "last_reviewed_at"
+      ],
+      "properties": {
+        "last_reviewed_revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_reviewed_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

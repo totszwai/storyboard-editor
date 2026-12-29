@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "change-set.schema.json",
+  "title": "Editor Change-Set Webhook Payload",
+  "description": "Compact delta sent by the human story editor's Update button so the agent reviews only what changed since each notified agent's review cursor in .story-editor/reviews.json. Changes are field edits (default) or explicit move ops; review_flags mark continuity follow-ups.",
+  "type": "object",
+  "required": [
+    "id",
+    "repo_slug",
+    "created_at",
+    "author",
+    "changes"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/ChangeSetId"
+    },
+    "repo_slug": {
+      "type": "string",
+      "minLength": 1
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target_agent": {
+      "type": "string"
+    },
+    "notify": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "default": [
+        "fable"
+      ],
+      "description": "Participants to notify (e.g. fable, beatrix, arty). Defaults to [\"fable\"]."
+    },
+    "summary_note": {
+      "type": "string"
+    },
+    "changes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "entity_id",
+              "field_path",
+              "before",
+              "after",
+              "author",
+              "timestamp"
+            ],
+            "properties": {
+              "op": {
+                "const": "edit",
+                "description": "Optional; omitted means a field edit."
+              },
+              "entity_id": {
+                "$ref": "common.schema.json#/$defs/EntityId"
+              },
+              "file_path": {
+                "type": "string"
+              },
+              "base_revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "new_revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "field_path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Dot/JSON-pointer path within entity frontmatter (or 'body' for prose)."
+              },
+              "before": {},
+              "after": {},
+              "author": {
+                "type": "string",
+                "minLength": 1
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "Explicit move of a scene (between chapters or the unplaced pool) or a chapter (between books/acts). Indices are 0-based positions in the parent's order list (scene_order or chapter_order) before/after the move.",
+            "required": [
+              "op",
+              "entity_id",
+              "from_parent",
+              "to_parent",
+              "from_index",
+              "to_index",
+              "author",
+              "timestamp"
+            ],
+            "properties": {
+              "op": {
+                "const": "move"
+              },
+              "entity_id": {
+                "$ref": "common.schema.json#/$defs/EntityId",
+                "description": "The moved scene or chapter."
+              },
+              "file_path": {
+                "type": "string"
+              },
+              "from_parent": {
+                "oneOf": [
+                  {
+                    "$ref": "common.schema.json#/$defs/EntityId"
+                  },
+                  {
+                    "type": "string",
+                    "const": "unplaced",
+                    "description": "The unplaced pool (brainstorm/drafts/passages/)."
+                  }
+                ],
+                "description": "Container the entity moved from/to: a chapter (for scenes), a book or act (for chapters), or 'unplaced'."
+              },
+              "to_parent": {
+                "oneOf": [
+                  {
+                    "$ref": "common.schema.json#/$defs/EntityId"
+                  },
+                  {
+                    "type": "string",
+                    "const": "unplaced",
+                    "description": "The unplaced pool (brainstorm/drafts/passages/)."
+                  }
+                ],
+                "description": "Container the entity moved from/to: a chapter (for scenes), a book or act (for chapters), or 'unplaced'."
+              },
+              "from_index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "to_index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "author": {
+                "type": "string",
+                "minLength": 1
+              },
+              "timestamp": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "review_flags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+:[a-z]+:[a-z0-9]+(?:-[a-z0-9]+)*$",
+        "description": "Flag form <flag-kind>:<entity-id>, e.g. state-diff-review:ch:sluice-gate."
+      },
+      "uniqueItems": true,
+      "description": "Hints telling the reviewing agent which follow-up checks are needed, e.g. 'state-diff-review:ch:<slug>' for each chapter whose state.md may be stale after a scene moved into or out of it."
+    }
+  },
+  "additionalProperties": false
+}

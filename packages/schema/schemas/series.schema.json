@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "series.schema.json",
+  "title": "Series / Franchise Root",
+  "description": "Frontmatter schema for outline/series-arc.md.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "logline",
+    "book_order"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/SeriesId"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "logline": {
+      "type": "string",
+      "minLength": 1
+    },
+    "genre": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "book_order": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/BookId"
+      },
+      "description": "Ordered list of volumes/books in the series (BookIds are position-independent slugs). A book's displayed volume number is its 1-based index in this list."
+    },
+    "macro_arc_beats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "book_id",
+          "turn"
+        ],
+        "properties": {
+          "book_id": {
+            "$ref": "common.schema.json#/$defs/BookId"
+          },
+          "turn": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "musical_anchor_moments": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "$ref": "common.schema.json#/$defs/MusicalAnchor"
+      }
+    },
+    "adaptation_targets": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "prose",
+          "webtoon",
+          "animation",
+          "film",
+          "audio-drama",
+          "game"
+        ]
+      }
+    },
+    "commercial": {
+      "$ref": "common.schema.json#/$defs/CommercialPositioning"
+    }
+  }
+}
