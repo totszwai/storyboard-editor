@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import type {
-  ChangeSetLogEntry,
-  EntityDiffSummary,
-  MoveChangeItem,
-  ParticipantConfig,
-  PendingChangesState,
-  WebhookDeliveryResult,
+import {
+  isNoteChangeItem,
+  type ChangeSetLogEntry,
+  type EditChangeItem,
+  type EntityDiffSummary,
+  type MoveChangeItem,
+  type ParticipantConfig,
+  type PendingChangesState,
+  type WebhookDeliveryResult,
 } from "@storyboard-editor/changes";
 
 export interface ChangesPanelProps {
@@ -98,6 +100,10 @@ export function ChangesPanel({
     ...persistedPending.items.filter((i): i is MoveChangeItem => i.op === "move"),
     ...unsavedPending.items.filter((i): i is MoveChangeItem => i.op === "move"),
   ];
+  const allPendingNotes: EditChangeItem[] = [
+    ...persistedPending.items.filter(isNoteChangeItem),
+    ...unsavedPending.items.filter(isNoteChangeItem),
+  ];
   const allReviewFlags = Array.from(
     new Set([...persistedPending.reviewFlags, ...unsavedPending.reviewFlags]),
   );
@@ -164,7 +170,8 @@ export function ChangesPanel({
     }
   }
 
-  const hasChangesToNotify = diffs.length > 0 || allPendingMoves.length > 0;
+  const hasChangesToNotify =
+    diffs.length > 0 || allPendingMoves.length > 0 || allPendingNotes.length > 0;
 
   return (
     <div className="changes-view">
@@ -333,6 +340,21 @@ export function ChangesPanel({
               )}
             </div>
           )}
+
+          {allPendingNotes.length > 0 && (
+            <div className="pending-moves-box">
+              <h4>Pending Note Activity ({allPendingNotes.length})</h4>
+              {allPendingNotes.map((item, idx) => (
+                <div key={idx} className="change-row">
+                  <span className="badge badge-note">note</span>
+                  <code className="change-field">{item.field_path}</code>
+                  <span className="change-detail">
+                    {item.note ?? "updated"} by {item.author}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         <aside className="changes-sidebar">
@@ -414,7 +436,7 @@ export function ChangesPanel({
             <div className="panel-card">
               <h3>Git Commit (Local Only)</h3>
               <p className="modal-note">
-                Stages changed story files and <code>.story-editor/</code>. Never pushes
+                Stages changed story files, <code>.notes/</code>, and <code>.story-editor/</code>. Never pushes
                 automatically.
               </p>
               {!isGitRepo && (

@@ -161,13 +161,14 @@ export async function commitStoryRepoChanges(
       if (norm) toStage.add(norm);
     }
     toStage.add(".story-editor");
+    toStage.add(".notes");
 
     for (const path of toStage) {
       const addRes = await Command.create("git-add", ["add", "--", path], {
         cwd: rootPath,
       }).execute();
-      // Ignore pathspec miss for .story-editor if folder doesn't exist yet
-      if (addRes.code !== 0 && path !== ".story-editor") {
+      // Ignore pathspec miss for .story-editor or .notes if folder does not exist yet
+      if (addRes.code !== 0 && path !== ".story-editor" && path !== ".notes") {
         return {
           ok: false,
           output: addRes.stderr.trim() || addRes.stdout.trim() || `git add failed for ${path}`,

@@ -1,5 +1,6 @@
 import { createSchemaValidator, type SchemaValidationIssue } from "@storyboard-editor/schema";
 import { deepEqual, diffEntityFields } from "./diff.js";
+import { isNoteChangeItem } from "./pending.js";
 import { formatChangeSetId } from "./webhook.js";
 import type {
   ChangeItem,
@@ -93,6 +94,46 @@ export function recordEntityEdit(
   };
 }
 
+export type NoteActivityAction = "create" | "reply" | "resolve" | "wontfix" | "reopen";
+
+export interface RecordNoteActivityParams {
+  noteId: string;
+  filePath: string;
+  action: NoteActivityAction;
+  before: unknown;
+  after: unknown;
+  author: string;
+  timestamp?: string;
+  summary?: string;
+}
+
+/**
+ * Records a note create/reply/resolve action in pending changes without bumping
+ * any story entity revision.
+ */
+export function recordNoteActivity(
+  state: PendingChangesState,
+  params: RecordNoteActivityParams,
+): PendingChangesState {
+  const timestamp = params.timestamp ?? new Date().toISOString();
+  const item: EditChangeItem = {
+    op: "edit",
+    entity_id: params.noteId,
+    file_path: params.filePath,
+    field_path: `notes/${params.noteId}`,
+    before: params.before,
+    after: params.after,
+    author: params.author,
+    timestamp,
+    note: params.summary ?? `note:${params.action}`,
+  };
+
+  return {
+    items: [...state.items, item],
+    reviewFlags: [...state.reviewFlags],
+  };
+}
+
 export interface RecordMoveParams {
   entityId: string;
   filePath?: string;
@@ -164,7 +205,8 @@ export function buildChangeSet(
 ): ChangeSetPayload {
   const createdAt = options.createdAt ?? new Date().toISOString();
   const id = options.id ?? formatChangeSetId(new Date(createdAt), 1);
-  const notify = options.notify && options.notify.length > 0 ? Array.from(new Set(options.notify)) : ["fable"];
+  const notify =
+    options.notify && options.notify.length > 0 ? Array.from(new Set(options.notify)) : ["fable"];
 
   return {
     id,
@@ -178,10 +220,56 @@ export function buildChangeSet(
   };
 }
 
+export function summarizeNoteItems(noteItems: EditChangeItem[]): string {
+  if (noteItems.length === 0) return "";
+  const parts = noteItems.map((item) => {
+    const label = item.note ? `${item.note} (${item.entity_id})` : item.entity_id;
+    return label;
+  });
+  return `Notes updated: ${parts.join(", ")}`;
+}
+
+/**
+ * Includes note edit items in a change-set when the resulting payload validates
+ * against change-set.schema.json; otherwise omits them and appends a summary_note line.
+ */
+export function applyNoteItemsToChangeSet(
+  basePayload: ChangeSetPayload,
+  noteItems: EditChangeItem[],
+  validator: (payload: ChangeSetPayload) => SchemaValidationIssue[] = validateChangeSet,
+): { payload: ChangeSetPayload; notesIncludedInChanges: boolean } {
+  if (noteItems.length === 0) {
+    return { payload: basePayload, notesIncludedInChanges: false };
+  }
+
+  const candidate: ChangeSetPayload = {
+    ...basePayload,
+    changes: [...basePayload.changes, ...noteItems],
+  };
+
+  if (validator(candidate).length === 0) {
+    return { payload: candidate, notesIncludedInChanges: true };
+  }
+
+  const noteSummary = summarizeNoteItems(noteItems);
+  const summaryNote = basePayload.summary_note
+    ? `${basePayload.summary_note}\n${noteSummary}`
+    : noteSummary;
+
+  return {
+    payload: {
+      ...basePayload,
+      summary_note: summaryNote,
+    },
+    notesIncludedInChanges: false,
+  };
+}
+
 export function buildChangeSetFromDiffs(
   diffs: EntityDiffSummary[],
   pending: PendingChangesState,
   options: BuildChangeSetOptions,
+  validator: (payload: ChangeSetPayload) => SchemaValidationIssue[] = validateChangeSet,
 ): ChangeSetPayload {
   const createdAt = options.createdAt ?? new Date().toISOString();
   const items: ChangeItem[] = [];
@@ -218,16 +306,21 @@ export function buildChangeSetFromDiffs(
     }
   }
 
+  const noteItems: EditChangeItem[] = [];
   for (const item of pending.items) {
     if (item.op === "move") {
       items.push(item);
+    } else if (isNoteChangeItem(item)) {
+      noteItems.push(item);
     }
   }
 
-  return buildChangeSet(
+  const basePayload = buildChangeSet(
     { items, reviewFlags: pending.reviewFlags },
     { ...options, createdAt },
   );
+
+  return applyNoteItemsToChangeSet(basePayload, noteItems, validator).payload;
 }
 
 export function validateChangeSet(payload: ChangeSetPayload): SchemaValidationIssue[] {

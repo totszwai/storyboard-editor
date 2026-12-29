@@ -19,7 +19,8 @@
     "@tauri-apps/plugin-http": "^2.10.0",
     "@tauri-apps/plugin-shell": "^2.6.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "@storyboard-editor/notes": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

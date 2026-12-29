@@ -1,4 +1,4 @@
-import type { ChangeItem, MoveChangeItem, PendingChangesState } from "./types.js";
+import type { ChangeItem, EditChangeItem, MoveChangeItem, PendingChangesState } from "./types.js";
 
 export const PENDING_FILE_PATH = ".story-editor/pending.json";
 
@@ -36,8 +36,16 @@ export function parsePendingChanges(raw: string): PendingChangesState {
   }
 }
 
-function isMoveItem(item: ChangeItem): item is MoveChangeItem {
+export function isMoveChangeItem(item: ChangeItem): item is MoveChangeItem {
   return item.op === "move";
+}
+
+export function isNoteChangeItem(item: ChangeItem): item is EditChangeItem {
+  return (
+    item.op !== "move" &&
+    item.entity_id.startsWith("note:") &&
+    item.field_path.startsWith("notes/")
+  );
 }
 
 function moveKey(item: MoveChangeItem): string {
@@ -51,27 +59,41 @@ function moveKey(item: MoveChangeItem): string {
   ].join("|");
 }
 
+function noteItemKey(item: EditChangeItem): string {
+  return [item.entity_id, item.field_path, item.timestamp, item.note ?? ""].join("|");
+}
+
 /**
- * Merges newly saved pending moves and review flags into persisted pending ops.
+ * Merges newly saved pending moves, note activities, and review flags into persisted pending ops.
  */
 export function mergePendingMoves(
   persisted: PendingChangesState,
   unsaved: PendingChangesState,
 ): PendingChangesState {
   const seenMoves = new Set<string>();
+  const seenNotes = new Set<string>();
   const items: ChangeItem[] = [];
 
   for (const item of persisted.items) {
-    if (isMoveItem(item)) seenMoves.add(moveKey(item));
+    if (isMoveChangeItem(item)) seenMoves.add(moveKey(item));
+    if (isNoteChangeItem(item)) seenNotes.add(noteItemKey(item));
     items.push(item);
   }
 
   for (const item of unsaved.items) {
-    if (!isMoveItem(item)) continue;
-    const key = moveKey(item);
-    if (seenMoves.has(key)) continue;
-    seenMoves.add(key);
-    items.push(item);
+    if (isMoveChangeItem(item)) {
+      const key = moveKey(item);
+      if (seenMoves.has(key)) continue;
+      seenMoves.add(key);
+      items.push(item);
+      continue;
+    }
+    if (isNoteChangeItem(item)) {
+      const key = noteItemKey(item);
+      if (seenNotes.has(key)) continue;
+      seenNotes.add(key);
+      items.push(item);
+    }
   }
 
   const flagSet = new Set<string>([...persisted.reviewFlags, ...unsaved.reviewFlags]);
