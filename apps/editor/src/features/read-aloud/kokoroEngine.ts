@@ -1,4 +1,4 @@
-import type { SynthesizedAudio, TtsBackend, TtsEngine, TtsProgress } from "@storyboard-editor/tts";
+import { DEFAULT_TTS_SETTINGS, type SynthesizedAudio, type TtsBackend, type TtsEngine, type TtsProgress } from "@storyboard-editor/tts";
 
 type WorkerResponse =
   | { type: "progress"; progress: TtsProgress }
@@ -30,7 +30,7 @@ export class KokoroWorkerEngine implements TtsEngine {
   private listeners = new Set<(progress: TtsProgress) => void>();
   private lastProgress: TtsProgress = { status: "idle" };
   private queue: Promise<void> = Promise.resolve();
-  private backend: TtsBackend = "wasm";
+  private backend: TtsBackend = DEFAULT_TTS_SETTINGS.backend;
   private stallTimer: ReturnType<typeof setTimeout> | null = null;
 
   setBackend(backend: TtsBackend): void {

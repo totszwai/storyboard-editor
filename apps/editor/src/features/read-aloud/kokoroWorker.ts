@@ -1,6 +1,7 @@
 import { KokoroTTS } from "kokoro-js";
 import { AutoTokenizer, StyleTextToSpeech2Model } from "@huggingface/transformers";
 import {
+  DEFAULT_TTS_SETTINGS,
   KOKORO_BACKEND_MODELS,
   KOKORO_SAMPLE_RATE,
   WEBGPU_FALLBACK_MESSAGE,
@@ -174,7 +175,7 @@ function sanitizeSamples(raw: Float32Array | ArrayLike<number>): Float32Array {
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
-    const { tts, backend } = await loadModel(req.backend ?? "wasm");
+    const { tts, backend } = await loadModel(req.backend ?? DEFAULT_TTS_SETTINGS.backend);
     if (req.type === "warmUp") {
       post({ type: "warmUpDone", requestId: req.requestId, backend });
       return;
