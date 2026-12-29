@@ -121,3 +121,57 @@ Every write tool takes `author` (e.g. `"fable"`, `"beatrix"`, `"arty"`). Agents 
   }
 }
 ```
+
+## 5. Docker / TrueNAS
+
+A prebuilt image is published to `ghcr.io/totszwai/storyboard-mcp` (`latest`, `sha-<commit>`, and `v*` release tags). It serves HTTP only and picks the story repository from environment variables, so one image can serve any story folder under a single mount.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `STORY` | – | Folder name under `/stories` to serve, e.g. `epic-mech-adventure`. |
+| `STORY_REPO` | – | Full repo path inside the container; overrides `STORY`. One of `STORY` or `STORY_REPO` is required. |
+| `STORY_MCP_TOKEN` | – | **Required.** Bearer token for `/mcp`; the container refuses to start without it and never logs it. |
+| `PORT` | `3847` | HTTP port. |
+| `HOST` | `0.0.0.0` | Bind address. |
+| `READONLY` | – | Set to `1` to start with `--readonly`. |
+
+Mount the parent folder that holds the story repositories at `/stories`. Run as the uid/gid that owns the story files on the share (e.g. `3002:3002`) so write tools and notes can save.
+
+### TrueNAS Custom App (Install via YAML)
+
+```yaml
+services:
+  storyboard-mcp:
+    image: ghcr.io/totszwai/storyboard-mcp:latest
+    user: "3002:3002"
+    environment:
+      STORY: epic-mech-adventure
+      STORY_MCP_TOKEN: "PUT-A-LONG-RANDOM-TOKEN-HERE"
+    volumes:
+      - /mnt/<pool>/agent/storyboard-editor:/stories
+    ports:
+      - "3847:3847"
+    restart: unless-stopped
+```
+
+To serve a different story, change `STORY` and redeploy; the mount stays the same. To run a second story at the same time, add another service with its own `STORY` and host port.
+
+### mcpserve `config.toml`
+
+```toml
+[[mcp]]
+name = "storyboard"
+url = "http://<nas-lan-ip>:3847/mcp"
+headers = { Authorization = "Bearer PUT-A-LONG-RANDOM-TOKEN-HERE" }
+enabled = true
+```
+
+Check it with `curl http://<nas-lan-ip>:3847/health`.
+
+### Building locally
+
+```bash
+docker build -t storyboard-mcp .
+docker run --rm -e STORY=sample-story -e STORY_MCP_TOKEN=dev-token \
+  -v "$PWD/fixtures:/stories" -p 3847:3847 storyboard-mcp
+```
