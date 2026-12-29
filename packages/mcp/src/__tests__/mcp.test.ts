@@ -1,0 +1,432 @@
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { parseMarkdownFrontmatter } from "@storyboard-editor/repo";
+import {
+  parsePendingChanges,
+  PENDING_FILE_PATH,
+  REVIEWS_FILE_PATH,
+  validateReviewsMap,
+} from "@storyboard-editor/changes";
+import { StoryRepoContext, createStoryMcpServer, startHttpServer } from "../index.js";
+
+const FIXTURE_DIR = resolve(process.cwd(), "fixtures/sample-story");
+const tempDirs: string[] = [];
+
+function createTempRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "storyboard-mcp-test-"));
+  cpSync(FIXTURE_DIR, dir, { recursive: true });
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function connectInMemory(repoRoot: string, readonly = false): Promise<{
+  client: Client;
+  close: () => Promise<void>;
+}> {
+  const ctx = new StoryRepoContext({ repoRoot, readonly });
+  const server = createStoryMcpServer(ctx);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test-client", version: "0.1.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  return {
+    client,
+    close: async () => {
+      await client.close();
+      await server.close();
+    },
+  };
+}
+
+function parseToolJson(result: Awaited<ReturnType<Client["callTool"]>>): Record<string, unknown> {
+  const content = result.content as Array<{ type: string; text?: string }>;
+  const text = content.find((c) => c.type === "text")?.text ?? "{}";
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("@storyboard-editor/mcp", () => {
+  it("reads entities with field filtering, searches fuzzily, lists outline, and groups validation issues", async () => {
+    const repo = createTempRepo();
+    const { client, close } = await connectInMemory(repo);
+    try {
+      const entityRes = await client.callTool({
+        name: "get_entity",
+        arguments: { id: "scene:overflow-grate", fields: ["title", "pov"] },
+      });
+      expect(entityRes.isError).toBeFalsy();
+      const entityData = parseToolJson(entityRes);
+      expect(entityData.revision).toBe(1);
+      expect(entityData.data).toEqual({ title: "The Overflow Grate", pov: "char:mira-vance" });
+      expect(entityData.body).toBeUndefined();
+
+      const searchRes = await client.callTool({
+        name: "search",
+        arguments: { query: "mira", type: "char" },
+      });
+      const searchData = parseToolJson(searchRes);
+      expect(searchData.count).toBe(1);
+      expect((searchData.results as Array<{ id: string }>)[0].id).toBe("char:mira-vance");
+
+      const outlineRes = await client.callTool({ name: "list_outline", arguments: {} });
+      const outlineData = parseToolJson(outlineRes);
+      expect((outlineData.series as unknown[]).length).toBe(1);
+      expect((outlineData.unplaced_scenes as unknown[]).length).toBeGreaterThanOrEqual(1);
+
+      const valRes = await client.callTool({ name: "validate", arguments: {} });
+      const valData = parseToolJson(valRes);
+      expect(valData.valid).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it("edit_field preserves body byte-for-byte, bumps revision, rejects invalid schema and revision conflicts", async () => {
+    const repo = createTempRepo();
+    const scenePath = join(repo, "chapters", "sluice-gate", "scenes", "overflow-grate.md");
+    // Inject a YAML comment to verify comment & key-order preservation
+    const rawWithComment = readFileSync(scenePath, "utf8").replace("---\n", "---\n# Keep this YAML comment\n");
+    writeFileSync(scenePath, rawWithComment, "utf8");
+    const originalBody = parseMarkdownFrontmatter(rawWithComment).body;
+    const { client, close } = await connectInMemory(repo);
+
+    try {
+      const conflictRes = await client.callTool({
+        name: "edit_field",
+        arguments: {
+          id: "scene:overflow-grate",
+          field_path: "title",
+          value: "Should Fail",
+          author: "fable",
+          expected_revision: 99,
+        },
+      });
+      expect(conflictRes.isError).toBe(true);
+      expect(parseToolJson(conflictRes).code).toBe("REVISION_CONFLICT");
+
+      const invalidRes = await client.callTool({
+        name: "edit_field",
+        arguments: {
+          id: "scene:overflow-grate",
+          field_path: "canon_status",
+          value: "not-a-valid-status",
+          author: "fable",
+          expected_revision: 1,
+        },
+      });
+      expect(invalidRes.isError).toBe(true);
+      expect(parseToolJson(invalidRes).code).toBe("SCHEMA_INVALID");
+      expect(readFileSync(scenePath, "utf8")).toBe(rawWithComment);
+
+      const okRes = await client.callTool({
+        name: "edit_field",
+        arguments: {
+          id: "scene:overflow-grate",
+          field_path: "title",
+          value: "Overflow Grate Surge",
+          author: "beatrix",
+          expected_revision: 1,
+        },
+      });
+      expect(okRes.isError).toBeFalsy();
+      const okData = parseToolJson(okRes);
+      expect(okData.base_revision).toBe(1);
+      expect(okData.new_revision).toBe(2);
+
+      const updatedRaw = readFileSync(scenePath, "utf8");
+      expect(updatedRaw).toContain("# Keep this YAML comment");
+      const updatedParsed = parseMarkdownFrontmatter(updatedRaw);
+      expect(updatedParsed.body).toBe(originalBody);
+      expect(updatedParsed.data?.revision).toBe(2);
+      expect(updatedParsed.data?.updated_by).toBe("beatrix");
+
+      const pending = parsePendingChanges(readFileSync(join(repo, PENDING_FILE_PATH), "utf8"));
+      expect(pending.items.some((i) => i.entity_id === "scene:overflow-grate")).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it("edit_body updates prose with optimistic concurrency", async () => {
+    const repo = createTempRepo();
+    const { client, close } = await connectInMemory(repo);
+    try {
+      const badRes = await client.callTool({
+        name: "edit_body",
+        arguments: {
+          id: "scene:overflow-grate",
+          new_body: "Updated prose.",
+          expected_revision: 99,
+          author: "fable",
+        },
+      });
+      expect(badRes.isError).toBe(true);
+
+      const okRes = await client.callTool({
+        name: "edit_body",
+        arguments: {
+          id: "scene:overflow-grate",
+          new_body: "The brass wheel shrieked and gave way.",
+          expected_revision: 1,
+          author: "fable",
+        },
+      });
+      expect(okRes.isError).toBeFalsy();
+      expect(parseToolJson(okRes).new_revision).toBe(2);
+
+      const fetched = parseToolJson(
+        await client.callTool({
+          name: "get_entity",
+          arguments: { id: "scene:overflow-grate", include_body: true },
+        }),
+      );
+      expect(String(fetched.body)).toContain("The brass wheel shrieked and gave way.");
+    } finally {
+      await close();
+    }
+  });
+
+  it("move_scene rewrites orders, regenerates draft.md, and records cross-chapter review_flags", async () => {
+    const repo = createTempRepo();
+    const { client, close } = await connectInMemory(repo);
+    try {
+      const moveRes = await client.callTool({
+        name: "move_scene",
+        arguments: {
+          scene_id: "scene:overflow-grate",
+          to_parent: "ch:drowned-aqueduct",
+          to_index: 0,
+          author: "fable",
+          expected_revision: 1,
+        },
+      });
+      expect(moveRes.isError).toBeFalsy();
+      const moveData = parseToolJson(moveRes);
+      const flags = moveData.review_flags as string[];
+      expect(flags).toContain("state-diff-review:ch:sluice-gate");
+      expect(flags).toContain("state-diff-review:ch:drowned-aqueduct");
+
+      const draftPath = join(repo, "chapters", "drowned-aqueduct", "draft.md");
+      const draftRaw = readFileSync(draftPath, "utf8");
+      expect(draftRaw).toContain("GENERATED — do not edit");
+      expect(draftRaw).toContain("The iron grate groaned against the tide.");
+
+      const chapterCard = parseMarkdownFrontmatter(
+        readFileSync(join(repo, "chapters", "drowned-aqueduct", "card.md"), "utf8"),
+      );
+      expect(chapterCard.data?.draft_generated).toBe(true);
+
+      const pending = parsePendingChanges(readFileSync(join(repo, PENDING_FILE_PATH), "utf8"));
+      expect(pending.items.some((i) => i.op === "move" && i.entity_id === "scene:overflow-grate")).toBe(true);
+      expect(pending.reviewFlags).toContain("state-diff-review:ch:drowned-aqueduct");
+    } finally {
+      await close();
+    }
+  });
+
+  it("create_entity creates a schema-valid stub sheet and clears dangling refs", async () => {
+    const repo = createTempRepo();
+    const { client, close } = await connectInMemory(repo);
+    try {
+      // Point scene:overflow-grate staging.location to a missing location first
+      const editRes = await client.callTool({
+        name: "edit_field",
+        arguments: {
+          id: "scene:overflow-grate",
+          field_path: "staging.location",
+          value: "loc:harbor-pier",
+          author: "fable",
+        },
+      });
+      expect(editRes.isError).toBeFalsy();
+
+      const valBefore = parseToolJson(await client.callTool({ name: "validate", arguments: {} }));
+      const danglingBefore = valBefore.dangling_refs as Array<{ target_id: string; can_create_sheet: boolean }>;
+      expect(danglingBefore.some((d) => d.target_id === "loc:harbor-pier" && d.can_create_sheet)).toBe(true);
+
+      const createRes = await client.callTool({
+        name: "create_entity",
+        arguments: {
+          type: "loc",
+          id: "loc:harbor-pier",
+          fields: { name: "Harbor Pier 4" },
+          author: "arty",
+        },
+      });
+      expect(createRes.isError).toBeFalsy();
+      expect(parseToolJson(createRes).file_path).toBe("bible/locations/harbor-pier.md");
+
+      const valAfter = parseToolJson(await client.callTool({ name: "validate", arguments: {} }));
+      expect(valAfter.valid).toBe(true);
+      expect((valAfter.dangling_refs as unknown[]).length).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it("manages note lifecycle without bumping story entity revisions", async () => {
+    const repo = createTempRepo();
+    const { client, close } = await connectInMemory(repo);
+    try {
+      const addRes = await client.callTool({
+        name: "add_note",
+        arguments: {
+          anchors: [{ entity_id: "scene:overflow-grate", field_path: "body", quote: "iron grate" }],
+          kind: "question",
+          body: "Should the valve music swell here?",
+          author: "beatrix",
+          title: "valve music cue",
+        },
+      });
+      expect(addRes.isError).toBeFalsy();
+      const added = parseToolJson(addRes);
+      const noteId = String(added.id);
+      const notePath = join(repo, String(added.file_path));
+      const origNoteBody = parseMarkdownFrontmatter(readFileSync(notePath, "utf8")).body;
+
+      const replyRes = await client.callTool({
+        name: "reply_note",
+        arguments: { note_id: noteId, body: "Yes, bring in low brass.", author: "fable" },
+      });
+      expect(replyRes.isError).toBeFalsy();
+      expect(parseMarkdownFrontmatter(readFileSync(notePath, "utf8")).body).toBe(origNoteBody);
+
+      const resolveRes = await client.callTool({
+        name: "resolve_note",
+        arguments: {
+          note_id: noteId,
+          status: "resolved",
+          author: "fable",
+          change_set: "cs:20261229-001",
+        },
+      });
+      expect(resolveRes.isError).toBeFalsy();
+      expect(parseToolJson(resolveRes).status).toBe("resolved");
+
+      const sceneAfter = parseToolJson(
+        await client.callTool({ name: "get_entity", arguments: { id: "scene:overflow-grate" } }),
+      );
+      expect(sceneAfter.revision).toBe(1);
+    } finally {
+      await close();
+    }
+  });
+
+  it("tracks per-agent review cursors and computes git-backed field diffs", async () => {
+    const repo = createTempRepo();
+    execFileSync("git", ["init"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "Test"], { cwd: repo });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: repo });
+    execFileSync("git", ["add", "."], { cwd: repo });
+    execFileSync("git", ["commit", "-m", "initial"], { cwd: repo, stdio: "ignore" });
+
+    const { client, close } = await connectInMemory(repo);
+    try {
+      const markRes = await client.callTool({
+        name: "mark_reviewed",
+        arguments: { agent: "beatrix" },
+      });
+      expect(markRes.isError).toBeFalsy();
+
+      const reviewsRaw = JSON.parse(readFileSync(join(repo, REVIEWS_FILE_PATH), "utf8"));
+      expect(validateReviewsMap(reviewsRaw)).toEqual([]);
+
+      const unrevAfterMark = parseToolJson(
+        await client.callTool({ name: "list_unreviewed", arguments: { agent: "beatrix" } }),
+      );
+      expect(unrevAfterMark.count).toBe(0);
+
+      const editRes = await client.callTool({
+        name: "edit_field",
+        arguments: {
+          id: "scene:overflow-grate",
+          field_path: "title",
+          value: "Overflow Grate Revised",
+          author: "eric",
+        },
+      });
+      expect(editRes.isError).toBeFalsy();
+
+      const changesData = parseToolJson(
+        await client.callTool({
+          name: "get_changes",
+          arguments: { agent: "beatrix", entity_id: "scene:overflow-grate" },
+        }),
+      );
+      expect(changesData.git_available).toBe(true);
+      const diffs = changesData.diffs as Array<{
+        baseline_source: string;
+        field_deltas: Array<{ fieldPath: string; before: unknown; after: unknown }>;
+      }>;
+      expect(diffs[0].baseline_source).toBe("git");
+      expect(
+        diffs[0].field_deltas.some(
+          (d) =>
+            d.fieldPath === "title" &&
+            d.before === "The Overflow Grate" &&
+            d.after === "Overflow Grate Revised",
+        ),
+      ).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it("omits write tools in --readonly mode and enforces bearer token over Streamable HTTP", async () => {
+    const repo = createTempRepo();
+    const { client: roClient, close: closeRo } = await connectInMemory(repo, true);
+    try {
+      const listed = await roClient.listTools();
+      const names = listed.tools.map((t) => t.name);
+      expect(names).toContain("get_entity");
+      expect(names).toContain("validate");
+      expect(names).not.toContain("edit_field");
+      expect(names).not.toContain("move_scene");
+    } finally {
+      await closeRo();
+    }
+
+    const secret = "test-bearer-secret-123";
+    const ctx = new StoryRepoContext({ repoRoot: repo });
+    const http = await startHttpServer({ ctx, host: "127.0.0.1", port: 0, token: secret });
+    try {
+      const health = await fetch(`http://127.0.0.1:${http.port}/health`);
+      expect(health.status).toBe(200);
+
+      const unauth = await fetch(http.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(unauth.status).toBe(401);
+
+      const transport = new StreamableHTTPClientTransport(new URL(http.url), {
+        requestInit: {
+          headers: { Authorization: `Bearer ${secret}` },
+        },
+      });
+      const httpClient = new Client({ name: "http-test-client", version: "0.1.0" });
+      await httpClient.connect(transport);
+      const res = await httpClient.callTool({
+        name: "search",
+        arguments: { query: "overflow" },
+      });
+      expect(res.isError).toBeFalsy();
+      expect(parseToolJson(res).count).toBe(1);
+      await httpClient.close();
+    } finally {
+      await http.close();
+    }
+  });
+});

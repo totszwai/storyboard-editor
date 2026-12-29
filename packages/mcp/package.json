@@ -1,0 +1,35 @@
+{
+  "name": "@storyboard-editor/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent-friendly MCP server for story-ip-repo-workflow canonical story repositories.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "storyboard-mcp": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node ./dist/cli.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "@storyboard-editor/changes": "workspace:*",
+    "@storyboard-editor/notes": "workspace:*",
+    "@storyboard-editor/repo": "workspace:*",
+    "@storyboard-editor/schema": "workspace:*",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "typescript": "^5.8.2"
+  }
+}
