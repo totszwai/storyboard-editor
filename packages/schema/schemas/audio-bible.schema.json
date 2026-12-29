@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "audio-bible.schema.json",
+  "title": "Audio Bible & Cue Sheet",
+  "description": "Schema for bible/audio-bible.md frontmatter and audio/cue-sheet.json.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "sonic_palette",
+    "motifs",
+    "sfx_registry",
+    "voice_casting"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/SeriesId"
+    },
+    "sonic_palette": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "banned_sounds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "motifs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "owner_id",
+          "emotional_core",
+          "timbre",
+          "harmonic_color"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/MotifId"
+          },
+          "owner_id": {
+            "$ref": "common.schema.json#/$defs/EntityId"
+          },
+          "emotional_core": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timbre": {
+            "type": "string",
+            "minLength": 1
+          },
+          "harmonic_color": {
+            "type": "string",
+            "minLength": 1
+          },
+          "arc_evolution": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "sfx_registry": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/SfxId"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "ambience",
+              "tech-state",
+              "combat",
+              "ui-foley",
+              "signature"
+            ]
+          },
+          "linked_entity_id": {
+            "$ref": "common.schema.json#/$defs/EntityId"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "voice_casting": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "char_id",
+          "direction"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/VoiceId"
+          },
+          "char_id": {
+            "$ref": "common.schema.json#/$defs/CharId"
+          },
+          "direction": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "cue_sheet": {
+      "type": "array",
+      "description": "Pointers to external audio masters (binary-free repo).",
+      "items": {
+        "type": "object",
+        "required": [
+          "asset_id",
+          "path",
+          "loopable"
+        ],
+        "properties": {
+          "asset_id": {
+            "$ref": "common.schema.json#/$defs/AssetId"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "$ref": "common.schema.json#/$defs/Sha256"
+          },
+          "key": {
+            "type": "string"
+          },
+          "bpm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "loopable": {
+            "type": "boolean"
+          },
+          "loudness_lufs": {
+            "type": "number"
+          },
+          "linked_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "common.schema.json#/$defs/EntityId"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

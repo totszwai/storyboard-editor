@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "common.schema.json",
+  "title": "Story IP Common Definitions",
+  "description": "Shared ID patterns, entity metadata, asset references, provenance, and delta primitives for Story IP Repo Workflow v0.2.2.",
+  "$defs": {
+    "EntityId": {
+      "type": "string",
+      "pattern": "^(?:(?:book|act|ch):[a-z0-9]*[a-z][a-z0-9]*(?:-[a-z0-9]+)*|(?:series|scene|char|loc|mech|prop|faction|motif|sfx|voice|song|term|asset|diff|cs|note):[a-z0-9]+(?:-[a-z0-9]+)*)$",
+      "description": "Unified typed slug ID: <prefix>:<kebab-slug>. Position-independent: for book:, act: and ch:, the slug must contain at least one letter and never encode a book/act/chapter number (use ch:sluice-gate, not ch:01-01). Order lives in the parent's order list; displayed numbers are derived from it."
+    },
+    "VariantRef": {
+      "type": "string",
+      "pattern": "^(char|loc|mech|prop):[a-z0-9]+(?:-[a-z0-9]+)*(?:@[a-z0-9]+(?:-[a-z0-9]+)*)?$",
+      "description": "Entity ID with optional @variant suffix (e.g. char:mira-vance@rain-cloak)."
+    },
+    "SeriesId": {
+      "type": "string",
+      "pattern": "^series:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "BookId": {
+      "type": "string",
+      "pattern": "^book:[a-z0-9]*[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "description": "Position-independent book: slug: must contain at least one letter and never encode a book/act/chapter number (e.g. book:low-tide, act:the-lockout, ch:sluice-gate; not book:01 or ch:01-01). Order lives in the parent's order list; displayed numbers are derived from it."
+    },
+    "ActId": {
+      "type": "string",
+      "pattern": "^act:[a-z0-9]*[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "description": "Position-independent act: slug: must contain at least one letter and never encode a book/act/chapter number (e.g. book:low-tide, act:the-lockout, ch:sluice-gate; not book:01 or ch:01-01). Order lives in the parent's order list; displayed numbers are derived from it."
+    },
+    "ChapterId": {
+      "type": "string",
+      "pattern": "^ch:[a-z0-9]*[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "description": "Position-independent ch: slug: must contain at least one letter and never encode a book/act/chapter number (e.g. book:low-tide, act:the-lockout, ch:sluice-gate; not book:01 or ch:01-01). Order lives in the parent's order list; displayed numbers are derived from it."
+    },
+    "SceneId": {
+      "type": "string",
+      "pattern": "^scene:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "CharId": {
+      "type": "string",
+      "pattern": "^char:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "LocId": {
+      "type": "string",
+      "pattern": "^loc:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "MechId": {
+      "type": "string",
+      "pattern": "^mech:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "PropId": {
+      "type": "string",
+      "pattern": "^prop:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "FactionId": {
+      "type": "string",
+      "pattern": "^faction:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "MotifId": {
+      "type": "string",
+      "pattern": "^motif:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "SfxId": {
+      "type": "string",
+      "pattern": "^sfx:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "VoiceId": {
+      "type": "string",
+      "pattern": "^voice:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "SongId": {
+      "type": "string",
+      "pattern": "^song:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "TermId": {
+      "type": "string",
+      "pattern": "^term:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "AssetId": {
+      "type": "string",
+      "pattern": "^asset:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "DiffId": {
+      "type": "string",
+      "pattern": "^diff:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "ChangeSetId": {
+      "type": "string",
+      "pattern": "^cs:[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "NoteId": {
+      "type": "string",
+      "pattern": "^note:[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "Shared review note in .notes/ (e.g. note:sluice-gate-pacing)."
+    },
+    "HexColor": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "description": "6-digit hex color code (e.g. #2E4057)."
+    },
+    "Sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "Lowercase hex SHA-256 checksum."
+    },
+    "CanonStatus": {
+      "type": "string",
+      "enum": [
+        "brainstorm",
+        "draft",
+        "locked",
+        "deprecated"
+      ]
+    },
+    "MediumBudgetTag": {
+      "type": "string",
+      "enum": [
+        "dialogue-driven",
+        "balanced",
+        "choreography-heavy",
+        "set-piece"
+      ]
+    },
+    "EntityMeta": {
+      "type": "object",
+      "description": "Minimal change-tracking metadata carried by every top-level entity.",
+      "required": [
+        "id",
+        "revision",
+        "updated_at",
+        "updated_by"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/EntityId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Actor ID, e.g. human:director or agent:storyteller."
+        },
+        "last_reviewed_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "deprecated": true,
+          "description": "Superseded by .story-editor/reviews.json; editors should not write this."
+        },
+        "last_reviewed_by": {
+          "type": "string",
+          "minLength": 1,
+          "deprecated": true,
+          "description": "Superseded by .story-editor/reviews.json; editors should not write this."
+        },
+        "last_reviewed_at": {
+          "type": "string",
+          "format": "date-time",
+          "deprecated": true,
+          "description": "Superseded by .story-editor/reviews.json; editors should not write this."
+        },
+        "canon_status": {
+          "$ref": "#/$defs/CanonStatus"
+        }
+      }
+    },
+    "AssetRef": {
+      "type": "object",
+      "description": "Pointer to an external binary asset (image, turnaround, audio file) stored outside Git.",
+      "required": [
+        "asset_id",
+        "path"
+      ],
+      "properties": {
+        "asset_id": {
+          "$ref": "#/$defs/AssetId"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative NAS or object-store path."
+        },
+        "role": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Sha256"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Provenance": {
+      "type": "object",
+      "description": "Authorship and AI-involvement metadata for legal chain-of-title.",
+      "required": [
+        "creator",
+        "work_for_hire",
+        "ai_involvement"
+      ],
+      "properties": {
+        "creator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "work_for_hire": {
+          "type": "boolean"
+        },
+        "created_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "ai_involvement": {
+          "type": "string",
+          "enum": [
+            "human-authored",
+            "ai-assisted",
+            "ai-generated"
+          ]
+        },
+        "ai_tool": {
+          "type": "string"
+        },
+        "third_party_licenses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "MusicalAnchor": {
+      "type": "object",
+      "required": [
+        "label",
+        "beat_ref",
+        "musical_role"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "beat_ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "motifs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MotifId"
+          }
+        },
+        "musical_role": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "CommercialPositioning": {
+      "type": "object",
+      "description": "Optional commercial & compliance framing (also usable standalone in commercial/positioning.md).",
+      "properties": {
+        "target_audience": {
+          "type": "string"
+        },
+        "age_rating": {
+          "type": "string"
+        },
+        "coppa_under_13": {
+          "type": "boolean"
+        },
+        "release_strategy": {
+          "type": "string"
+        },
+        "monetization_model": {
+          "type": "string"
+        },
+        "unit_cost_notes": {
+          "type": "string"
+        },
+        "localization_hooks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "merch_hooks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

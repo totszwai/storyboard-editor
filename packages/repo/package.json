@@ -1,0 +1,32 @@
+{
+  "name": "@storyboard-editor/repo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Frontmatter parser, entity indexer, reference graph, order resolver, prose resolver, and validator.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "source": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/fsLoader.d.ts",
+      "source": "./src/fsLoader.ts",
+      "import": "./dist/fsLoader.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@storyboard-editor/schema": "workspace:*",
+    "yaml": "^2.7.0"
+  }
+}

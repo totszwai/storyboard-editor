@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chapter.schema.json",
+  "title": "Chapter Sheet",
+  "description": "Frontmatter schema for chapters/<chapter-slug>/card.md (chapter-level container and scene order). Chapter ids and folders are position-independent slugs.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "book_id",
+    "title",
+    "status",
+    "scene_order"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/ChapterId"
+    },
+    "book_id": {
+      "$ref": "common.schema.json#/$defs/BookId"
+    },
+    "act_id": {
+      "$ref": "common.schema.json#/$defs/ActId"
+    },
+    "chapter_number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional, display-only: 'Chapter N' is derived from the 1-based position of this chapter's id in the book's reading order (the concatenation of acts[].chapter_order, or book.chapter_order for books without acts). Never encode it in the chapter id, and never renumber ids when chapters move."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "outline",
+        "drafting",
+        "audited",
+        "locked"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "scene_order": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/SceneId"
+      },
+      "description": "Canonical scene sequence; reordering updates this array instead of renaming scene files."
+    },
+    "pov_cast": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/CharId"
+      }
+    },
+    "word_count_target": {
+      "type": "integer",
+      "minimum": 100
+    },
+    "medium_budget_tag": {
+      "$ref": "common.schema.json#/$defs/MediumBudgetTag"
+    },
+    "draft_file": {
+      "type": "string",
+      "default": "draft.md",
+      "description": "Generated build artifact (default draft.md): assembled by joining each scene's prose_file in scene_order. Never hand-edit it; edit the scene prose files. Regenerate whenever scene_order or any scene's prose changes. The generated file starts with a 'GENERATED — do not edit' comment header listing the source scene IDs."
+    },
+    "draft_generated": {
+      "type": "boolean",
+      "default": true,
+      "description": "True (default) when draft_file is generated from scene prose files and must not be edited by hand."
+    },
+    "state_diff_file": {
+      "type": "string",
+      "default": "state.md"
+    }
+  }
+}

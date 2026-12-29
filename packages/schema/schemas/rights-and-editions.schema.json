@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rights-and-editions.schema.json",
+  "title": "Rights, Editions & Subsidiary Matrix",
+  "description": "Frontmatter schema for legal-and-ip/rights-and-editions.md.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "editions"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/SeriesId"
+    },
+    "editions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "edition_label",
+          "book_id",
+          "format",
+          "platforms",
+          "subsidiary_rights"
+        ],
+        "properties": {
+          "edition_label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "book_id": {
+            "$ref": "common.schema.json#/$defs/BookId"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "ebook",
+              "paperback",
+              "hardcover",
+              "audiobook",
+              "webtoon",
+              "video"
+            ]
+          },
+          "isbn_or_asin": {
+            "type": "string"
+          },
+          "platforms": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "exclusivity": {
+            "type": "string",
+            "enum": [
+              "none",
+              "platform-exclusive",
+              "territory-exclusive"
+            ]
+          },
+          "exclusivity_expiry": {
+            "type": "string",
+            "format": "date"
+          },
+          "subsidiary_rights": {
+            "type": "object",
+            "properties": {
+              "webtoon": {
+                "type": "string",
+                "enum": [
+                  "retained",
+                  "optioned",
+                  "licensed",
+                  "n/a"
+                ]
+              },
+              "animation": {
+                "type": "string",
+                "enum": [
+                  "retained",
+                  "optioned",
+                  "licensed",
+                  "n/a"
+                ]
+              },
+              "film": {
+                "type": "string",
+                "enum": [
+                  "retained",
+                  "optioned",
+                  "licensed",
+                  "n/a"
+                ]
+              },
+              "audio": {
+                "type": "string",
+                "enum": [
+                  "retained",
+                  "optioned",
+                  "licensed",
+                  "n/a"
+                ]
+              },
+              "merch": {
+                "type": "string",
+                "enum": [
+                  "retained",
+                  "optioned",
+                  "licensed",
+                  "n/a"
+                ]
+              },
+              "translation": {
+                "type": "string",
+                "enum": [
+                  "retained",
+                  "optioned",
+                  "licensed",
+                  "n/a"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

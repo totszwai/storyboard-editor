@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "faction.schema.json",
+  "title": "Faction Sheet",
+  "description": "Frontmatter schema for bible/factions/<slug>.md.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "motives",
+    "resources"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/FactionId"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "role": {
+      "type": "string"
+    },
+    "motives": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "resources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "political_tensions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "key_members": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/CharId"
+      }
+    },
+    "territory_ids": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/LocId"
+      }
+    },
+    "emblem_palette": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/HexColor"
+      }
+    },
+    "motif_id": {
+      "$ref": "common.schema.json#/$defs/MotifId"
+    }
+  }
+}

@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "book.schema.json",
+  "title": "Volume / Book Spine",
+  "description": "Frontmatter schema for outline/book-<slug>-spine.md. Chapter ordering: if 'acts' is present and non-empty, the reading order is the concatenation of acts[].chapter_order and top-level 'chapter_order' must be omitted; otherwise top-level 'chapter_order' is required. Displayed chapter numbers are computed from that reading order.",
+  "allOf": [
+    {
+      "$ref": "common.schema.json#/$defs/EntityMeta"
+    }
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "series_id",
+    "title",
+    "spine_beats"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.schema.json#/$defs/BookId"
+    },
+    "series_id": {
+      "$ref": "common.schema.json#/$defs/SeriesId"
+    },
+    "volume_number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional, display-only: 'Book N' is derived from the 1-based position of this book's id in series.book_order. Never encode it in the book id or rely on it for ordering."
+    },
+    "chapter_order": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/ChapterId"
+      },
+      "uniqueItems": true,
+      "description": "Optional. Used only for books without acts: the canonical reading order of every chapter in the book. If 'acts' is present and non-empty, omit this field; reading order is then the concatenation of acts[].chapter_order in act order. The displayed chapter number is the 1-based index in the book's reading order. Reordering or moving chapters edits the relevant order list only, never IDs or folder names."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "logline": {
+      "type": "string"
+    },
+    "standalone_arc_summary": {
+      "type": "string"
+    },
+    "acts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "chapter_order"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/ActId"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "chapter_order": {
+            "type": "array",
+            "items": {
+              "$ref": "common.schema.json#/$defs/ChapterId"
+            },
+            "description": "Chapters of this act, in reading order. Primary chapter order for books with acts: concatenating every act's chapter_order gives the book's reading order. A chapter should appear in exactly one act."
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "Acts in reading order; an act's displayed number is its 1-based position in this array. Act ids are position-independent slugs. When acts is present and non-empty, each act's chapter_order is the primary chapter order, and the book's reading order is the concatenation of acts[].chapter_order."
+    },
+    "spine_beats": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "Causal turning points (therefore / but).",
+      "items": {
+        "type": "object",
+        "required": [
+          "beat_number",
+          "summary"
+        ],
+        "properties": {
+          "beat_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "act_id": {
+            "$ref": "common.schema.json#/$defs/ActId"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "causal_link": {
+            "type": "string",
+            "enum": [
+              "therefore",
+              "but",
+              "meanwhile",
+              "opening"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "musical_anchor_moments": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "$ref": "common.schema.json#/$defs/MusicalAnchor"
+      }
+    },
+    "commercial": {
+      "$ref": "common.schema.json#/$defs/CommercialPositioning"
+    }
+  },
+  "if": {
+    "required": [
+      "acts"
+    ],
+    "properties": {
+      "acts": {
+        "minItems": 1
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "required": [
+        "chapter_order"
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "chapter_order"
+    ]
+  }
+}
