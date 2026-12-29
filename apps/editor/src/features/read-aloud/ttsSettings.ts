@@ -21,6 +21,10 @@ export function loadTtsSettings(): TtsSettings {
         typeof parsed.speed === "number" && parsed.speed >= 0.5 && parsed.speed <= 2.0
           ? parsed.speed
           : DEFAULT_TTS_SETTINGS.speed,
+      backend:
+        parsed.backend === "auto" || parsed.backend === "webgpu" || parsed.backend === "wasm"
+          ? parsed.backend
+          : DEFAULT_TTS_SETTINGS.backend,
       characterVoices:
         parsed.characterVoices && typeof parsed.characterVoices === "object"
           ? { ...parsed.characterVoices }

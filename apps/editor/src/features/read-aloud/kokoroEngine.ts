@@ -1,4 +1,4 @@
-import type { SynthesizedAudio, TtsEngine, TtsProgress } from "@storyboard-editor/tts";
+import type { SynthesizedAudio, TtsBackend, TtsEngine, TtsProgress } from "@storyboard-editor/tts";
 
 type WorkerResponse =
   | { type: "progress"; progress: TtsProgress }
@@ -27,6 +27,11 @@ export class KokoroWorkerEngine implements TtsEngine {
   private listeners = new Set<(progress: TtsProgress) => void>();
   private lastProgress: TtsProgress = { status: "idle" };
   private queue: Promise<void> = Promise.resolve();
+  private backend: TtsBackend = "wasm";
+
+  setBackend(backend: TtsBackend): void {
+    this.backend = backend;
+  }
 
   onProgress(listener: (progress: TtsProgress) => void): () => void {
     this.listeners.add(listener);
@@ -99,7 +104,7 @@ export class KokoroWorkerEngine implements TtsEngine {
           resolve: () => resolve(),
           reject,
         });
-        worker.postMessage({ type: "warmUp", requestId });
+        worker.postMessage({ type: "warmUp", requestId, backend: this.backend });
       });
     });
   }
@@ -137,6 +142,7 @@ export class KokoroWorkerEngine implements TtsEngine {
           text,
           voice: options.voice,
           speed: options.speed,
+          backend: this.backend,
         });
       });
     });

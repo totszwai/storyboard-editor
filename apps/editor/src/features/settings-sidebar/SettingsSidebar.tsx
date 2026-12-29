@@ -209,6 +209,24 @@ export function SettingsSidebar({
             </select>
           </label>
 
+          <label className="settings-field">
+            <span>Engine</span>
+            <select
+              className="field-input"
+              value={ttsSettings.backend}
+              onChange={(e) =>
+                onChangeTtsSettings?.({
+                  ...ttsSettings,
+                  backend: e.target.value as TtsSettings["backend"],
+                })
+              }
+            >
+              <option value="auto">Auto</option>
+              <option value="webgpu">WebGPU</option>
+              <option value="wasm">WASM (CPU, recommended)</option>
+            </select>
+          </label>
+
           {previewState.progress.status === "downloading" && (
             <div className="read-aloud-progress">
               Downloading voice model (~{KOKORO_MODEL_SIZE_MB} MB)…

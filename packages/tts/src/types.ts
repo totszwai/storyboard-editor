@@ -55,10 +55,14 @@ export interface TtsEngine {
   dispose(): void;
 }
 
+/** Engine choice for Kokoro: "auto" tries WebGPU then falls back to WASM. */
+export type TtsBackend = "auto" | "webgpu" | "wasm";
+
 export interface TtsSettings {
   enabled: boolean;
   narratorVoice: string;
   speed: number;
+  backend: TtsBackend;
   /** Optional map of story character ID (e.g. "char:kaelen-hagen") -> Kokoro voice ID. */
   characterVoices: Record<string, string>;
 }

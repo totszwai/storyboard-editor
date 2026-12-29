@@ -46,6 +46,7 @@ export const DEFAULT_TTS_SETTINGS: TtsSettings = {
   enabled: true,
   narratorVoice: DEFAULT_NARRATOR_VOICE,
   speed: 0.88,
+  backend: "wasm",
   characterVoices: {},
 };
 

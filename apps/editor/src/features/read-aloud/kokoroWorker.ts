@@ -3,12 +3,13 @@ import {
   KOKORO_MODEL_DTYPE,
   KOKORO_MODEL_ID,
   KOKORO_SAMPLE_RATE,
+  type TtsBackend,
   type TtsProgress,
 } from "@storyboard-editor/tts";
 
 type WorkerRequest =
-  | { type: "warmUp"; requestId: number }
-  | { type: "synthesize"; requestId: number; text: string; voice: string; speed: number };
+  | { type: "warmUp"; requestId: number; backend?: TtsBackend }
+  | { type: "synthesize"; requestId: number; text: string; voice: string; speed: number; backend?: TtsBackend };
 
 type WorkerResponse =
   | { type: "progress"; progress: TtsProgress }
@@ -24,7 +25,8 @@ interface HfProgressEvent {
   progress?: number;
 }
 
-let modelPromise: Promise<{ tts: KokoroTTS; backend: "webgpu" | "wasm" }> | null = null;
+type LoadedModel = Promise<{ tts: KokoroTTS; backend: "webgpu" | "wasm" }>;
+const modelPromises = new Map<TtsBackend, LoadedModel>();
 
 function post(msg: WorkerResponse, transfer?: Transferable[]) {
   if (transfer && transfer.length > 0) {
@@ -77,12 +79,17 @@ function createProgressForwarder(backend: "webgpu" | "wasm") {
   };
 }
 
-async function loadModel(): Promise<{ tts: KokoroTTS; backend: "webgpu" | "wasm" }> {
-  if (modelPromise) return modelPromise;
+async function chooseBackends(preference: TtsBackend): Promise<Array<"webgpu" | "wasm">> {
+  if (preference !== "auto") return [preference];
+  return (await hasWebGpu()) ? ["webgpu", "wasm"] : ["wasm"];
+}
 
-  modelPromise = (async () => {
-    const preferWebGpu = await hasWebGpu();
-    const backends: Array<"webgpu" | "wasm"> = preferWebGpu ? ["webgpu", "wasm"] : ["wasm"];
+async function loadModel(preference: TtsBackend): LoadedModel {
+  const cached = modelPromises.get(preference);
+  if (cached) return cached;
+
+  const modelPromise: LoadedModel = (async () => {
+    const backends = await chooseBackends(preference);
     let lastError: unknown;
 
     for (const backend of backends) {
@@ -106,12 +113,13 @@ async function loadModel(): Promise<{ tts: KokoroTTS; backend: "webgpu" | "wasm"
       }
     }
 
-    modelPromise = null;
+    modelPromises.delete(preference);
     const msg = lastError instanceof Error ? lastError.message : String(lastError);
     post({ type: "progress", progress: { status: "error", message: msg } });
     throw lastError instanceof Error ? lastError : new Error(msg);
   })();
 
+  modelPromises.set(preference, modelPromise);
   return modelPromise;
 }
 
@@ -130,7 +138,7 @@ function sanitizeSamples(raw: Float32Array | ArrayLike<number>): Float32Array {
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
-    const { tts, backend } = await loadModel();
+    const { tts, backend } = await loadModel(req.backend ?? "wasm");
     if (req.type === "warmUp") {
       post({ type: "warmUpDone", requestId: req.requestId, backend });
       return;
