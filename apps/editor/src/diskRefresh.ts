@@ -87,7 +87,12 @@ export function mergeDiskChanges(input: DiskRefreshInput): DiskRefreshResult {
       continue;
     }
 
-    // Stamp unchanged but content differs only if the stamp was unreliable; trust the content read.
+    // A touched file whose content still matches what was loaded is not an external change.
+    if (inMemory && saved.get(path)?.content === diskContent) {
+      baseline.set(path, diskStamp);
+      conflicts.delete(path);
+      continue;
+    }
 
     if (dirty.has(path) && inMemory) {
       conflicts.add(path);
