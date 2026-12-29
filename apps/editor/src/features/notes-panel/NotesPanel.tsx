@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NoteReplyInput } from "./NoteReplyInput.js";
-import type { NoteAnchor, NoteEntity, StoryEntity } from "@storyboard-editor/repo";
+import { PanelSuggestion } from "./SuggestionPreview.js";
+import type { NoteAnchor, NoteEntity, StoryEntity, StoryIndex } from "@storyboard-editor/repo";
 import {
   NOTE_KINDS,
   type NoteAnchorResolution,
@@ -32,6 +33,9 @@ export interface NotesPanelProps {
   onReplyNote: (note: NoteEntity, body: string) => void;
   onSetNoteStatus: (note: NoteEntity, status: NoteStatus, resolvedByChangeSet?: string) => void;
   onUpdateAnchorPath: (note: NoteEntity, anchorIndex: number, nextFieldPath: string) => void;
+  index: StoryIndex;
+  onAcceptSuggestion?: (note: NoteEntity) => void;
+  onRejectSuggestion?: (note: NoteEntity, reply?: string) => void;
 }
 
 function formatShortTime(iso: string): string {
@@ -52,6 +56,9 @@ export function NotesPanel({
   onReplyNote,
   onSetNoteStatus,
   onUpdateAnchorPath,
+  index,
+  onAcceptSuggestion,
+  onRejectSuggestion,
 }: NotesPanelProps) {
   const [composerOpen, setComposerOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -275,6 +282,22 @@ export function NotesPanel({
                 ))}
 
               <div className="note-body">{note.body.trim()}</div>
+
+              {note.kind === "suggestion" && note.status === "open" && (
+                <PanelSuggestion
+                  note={note}
+                  index={index}
+                  onAccept={onAcceptSuggestion}
+                  onReject={onRejectSuggestion}
+                />
+              )}
+
+              {note.kind === "suggestion" && typeof note.data.resolution === "string" && (
+                <div className="entity-path" style={{ marginTop: 4 }}>
+                  {note.data.resolution}
+                  {typeof note.data.resolved_by === "string" ? " by " + note.data.resolved_by : ""}
+                </div>
+              )}
 
               {note.resolved_by_change_set && (
                 <div className="entity-path" style={{ marginTop: 4 }}>
