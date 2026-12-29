@@ -2368,3 +2368,80 @@ html, body, #root {
   flex: 1;
   min-height: 320px;
 }
+
+/* Read-aloud (Kokoro local TTS) */
+.read-aloud-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.read-aloud-bar .btn-active {
+  background: rgba(96, 165, 250, 0.22);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.read-aloud-speed {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+}
+
+.read-aloud-counter {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.read-aloud-progress {
+  font-size: 11.5px;
+  color: var(--accent);
+}
+
+.read-aloud-error {
+  font-size: 11.5px;
+  color: #f08a8a;
+}
+
+.prose-mark-reading {
+  background: rgba(96, 165, 250, 0.32);
+  outline: 1px solid rgba(96, 165, 250, 0.6);
+  border-radius: 3px;
+  padding: 1px 2px;
+}
+
+.settings-voice-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-voice-row > select {
+  flex: 1;
+  min-width: 0;
+}
+
+.cast-voice-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.cast-voice-row > .entity-path {
+  width: 100px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cast-voice-row > select {
+  flex: 1;
+  min-width: 0;
+}

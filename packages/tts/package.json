@@ -1,0 +1,23 @@
+{
+  "name": "@storyboard-editor/tts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local read-aloud TTS types, Kokoro voice catalog, markdown text prep, and sentence splitter.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "source": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

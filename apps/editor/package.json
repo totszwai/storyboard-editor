@@ -11,16 +11,18 @@
   },
   "dependencies": {
     "@storyboard-editor/changes": "workspace:*",
+    "@storyboard-editor/notes": "workspace:*",
     "@storyboard-editor/repo": "workspace:*",
     "@storyboard-editor/schema": "workspace:*",
+    "@storyboard-editor/tts": "workspace:*",
     "@tauri-apps/api": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
     "@tauri-apps/plugin-fs": "^2.2.0",
     "@tauri-apps/plugin-http": "^2.10.0",
     "@tauri-apps/plugin-shell": "^2.6.0",
+    "kokoro-js": "^1.2.1",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "@storyboard-editor/notes": "workspace:*"
+    "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",
