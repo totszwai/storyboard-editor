@@ -36,7 +36,9 @@ STORY_MCP_TOKEN="replace-with-strong-secret" \
 - **`--host <addr>`**: bind address for HTTP (default `127.0.0.1`; pass a tailnet IP or `0.0.0.0` only when behind auth/tailnet).
 - **`--port <port>`**: HTTP port (default `3847`).
 - **`--readonly`**: registers only read tools and blocks all filesystem writes.
-- **`STORY_MCP_TOKEN`**: optional bearer token. When set, every request to `/mcp` must include `Authorization: Bearer <token>`. The token is never logged.
+- **`--notes-only`** (or `NOTES_ONLY=1`): review mode for every client. Registers the read tools plus the note tools (`add_note`, `reply_note`, `resolve_note`, `mark_reviewed`), but not the story-edit tools. `--readonly` takes precedence.
+- **`STORY_MCP_TOKEN`**: optional bearer token. When set, every request to `/mcp` must include `Authorization: Bearer <token>`. The token is never logged. Grants the **full** role.
+- **`STORY_MCP_REVIEW_TOKEN`**: optional second bearer token for review agents. Grants the **review** role: the same tools as `--notes-only`. Requires `STORY_MCP_TOKEN`; the server refuses to start if it is missing or if both tokens are equal. See [Review role](#6-review-role-and-tokens).
 - **Endpoints (HTTP):** `POST /mcp` (Streamable HTTP MCP endpoint) and `GET /health`.
 
 ## 2. Tools
@@ -55,7 +57,7 @@ Every write tool takes `author` (e.g. `"fable"`, `"beatrix"`, `"arty"`). Agents 
 | `list_notes` | `{ entity_id?, status? }` | List review notes from `.notes/`. |
 | `validate` | `{ entity_id? }` | Schema and reference-graph validation with dangling refs grouped per missing target. |
 
-### Write Tools (disabled under `--readonly`)
+### Write Tools (disabled under `--readonly`; note tools stay available to the review role and `--notes-only`)
 
 | Tool | Arguments | Purpose |
 | --- | --- | --- |
@@ -130,10 +132,12 @@ A prebuilt image is published to `ghcr.io/totszwai/storyboard-mcp` (`latest`, `s
 | --- | --- | --- |
 | `STORY` | – | Folder name under `/stories` to serve, e.g. `epic-mech-adventure`. |
 | `STORY_REPO` | – | Full repo path inside the container; overrides `STORY`. One of `STORY` or `STORY_REPO` is required. |
-| `STORY_MCP_TOKEN` | – | **Required.** Bearer token for `/mcp`; the container refuses to start without it and never logs it. |
+| `STORY_MCP_TOKEN` | – | **Required.** Bearer token for `/mcp` with full access; the container refuses to start without it and never logs it. |
+| `STORY_MCP_REVIEW_TOKEN` | – | Optional second bearer token with the review role (read and notes only). Must differ from `STORY_MCP_TOKEN`. |
 | `PORT` | `3847` | HTTP port. |
 | `HOST` | `0.0.0.0` | Bind address. |
 | `READONLY` | – | Set to `1` to start with `--readonly`. |
+| `NOTES_ONLY` | – | Set to `1` to start with `--notes-only` (ignored when `READONLY=1`). |
 
 Mount the parent folder that holds the story repositories at `/stories`. Run as the uid/gid that owns the story files on the share (e.g. `3002:3002`) so write tools and notes can save.
 
@@ -147,6 +151,7 @@ services:
     environment:
       STORY: epic-mech-adventure
       STORY_MCP_TOKEN: "PUT-A-LONG-RANDOM-TOKEN-HERE"
+      STORY_MCP_REVIEW_TOKEN: "PUT-A-DIFFERENT-LONG-RANDOM-TOKEN-HERE"
     volumes:
       - /mnt/<pool>/agent/storyboard-editor:/stories
     ports:
@@ -158,13 +163,17 @@ To serve a different story, change `STORY` and redeploy; the mount stays the sam
 
 ### mcpserve `config.toml`
 
+Give mcpserve the review token, so agents that reach the story through the hub can read and leave notes but cannot edit story content.
+
 ```toml
 [[mcp]]
 name = "storyboard"
 url = "http://<nas-lan-ip>:3847/mcp"
-headers = { Authorization = "Bearer PUT-A-LONG-RANDOM-TOKEN-HERE" }
+headers = { Authorization = "Bearer PUT-A-DIFFERENT-LONG-RANDOM-TOKEN-HERE" }
 enabled = true
 ```
+
+Full-access clients (for example the desktop editor or trusted agents) connect to `http://<nas-lan-ip>:3847/mcp` directly with `Authorization: Bearer PUT-A-LONG-RANDOM-TOKEN-HERE`.
 
 Check it with `curl http://<nas-lan-ip>:3847/health`.
 
@@ -175,3 +184,23 @@ docker build -t storyboard-mcp .
 docker run --rm -e STORY=sample-story -e STORY_MCP_TOKEN=dev-token \
   -v "$PWD/fixtures:/stories" -p 3847:3847 storyboard-mcp
 ```
+
+## 6. Review Role and Tokens
+
+One running HTTP server can serve both full-access clients and review-only agents. The role is chosen per request from the bearer token that authenticated it:
+
+| Token | Role | Tools |
+| --- | --- | --- |
+| `STORY_MCP_TOKEN` | full | All read and write tools. |
+| `STORY_MCP_REVIEW_TOKEN` | review | Read tools (`get_entity`, `search`, `list_outline`, `list_unreviewed`, `get_changes`, `list_notes`, `validate`) and note tools (`add_note`, `reply_note`, `resolve_note`, `mark_reviewed`). |
+
+The review role is enforced on the server, not just hidden from clients: `tools/list` omits `edit_field`, `edit_body`, `move_scene`, and `create_entity`, and calling one of them returns an error result with `code: "PERMISSION_DENIED"` without touching any file. A request with neither token gets `401`. Tokens are compared in constant time and never logged.
+
+```bash
+STORY_MCP_TOKEN="replace-with-strong-secret" \
+STORY_MCP_REVIEW_TOKEN="replace-with-a-different-strong-secret" \
+  pnpm --filter @storyboard-editor/mcp start -- \
+  --repo /path/to/story-repo --transport http --host 127.0.0.1 --port 3847
+```
+
+For stdio or single-token setups, `--notes-only` (or `NOTES_ONLY=1`) gives every client the review tool set.

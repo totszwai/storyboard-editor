@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -47,6 +47,25 @@ function parseToolJson(result: Awaited<ReturnType<Client["callTool"]>>): Record<
   const content = result.content as Array<{ type: string; text?: string }>;
   const text = content.find((c) => c.type === "text")?.text ?? "{}";
   return JSON.parse(text) as Record<string, unknown>;
+}
+
+function snapshotRepo(dir: string, prefix = ""): Record<string, string> {
+  const snapshot: Record<string, string> = {};
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix + entry.name;
+    if (entry.isDirectory()) Object.assign(snapshot, snapshotRepo(join(dir, entry.name), `${rel}/`));
+    else snapshot[rel] = readFileSync(join(dir, entry.name), "utf8");
+  }
+  return snapshot;
+}
+
+async function connectHttp(url: string, token: string): Promise<Client> {
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const client = new Client({ name: "http-test-client", version: "0.1.0" });
+  await client.connect(transport);
+  return client;
 }
 
 afterEach(() => {
@@ -427,6 +446,130 @@ describe("@storyboard-editor/mcp", () => {
       await httpClient.close();
     } finally {
       await http.close();
+    }
+  });
+
+  it("limits the review token to read and note tools and rejects story edits", async () => {
+    const repo = createTempRepo();
+    const ctx = new StoryRepoContext({ repoRoot: repo });
+    const fullToken = "full-access-token";
+    const reviewToken = "review-only-token";
+    const http = await startHttpServer({
+      ctx,
+      host: "127.0.0.1",
+      port: 0,
+      token: fullToken,
+      reviewToken,
+    });
+    const reviewTools = [
+      "add_note",
+      "get_changes",
+      "get_entity",
+      "list_notes",
+      "list_outline",
+      "list_unreviewed",
+      "mark_reviewed",
+      "reply_note",
+      "resolve_note",
+      "search",
+      "validate",
+    ];
+    try {
+      const reviewer = await connectHttp(http.url, reviewToken);
+      const reviewerTools = (await reviewer.listTools()).tools.map((t) => t.name).sort();
+      expect(reviewerTools).toEqual(reviewTools);
+
+      const before = snapshotRepo(repo);
+      for (const name of ["edit_body", "edit_field", "move_scene", "create_entity"]) {
+        const denied = await reviewer.callTool({
+          name,
+          arguments: {
+            id: "scene:overflow-grate",
+            scene_id: "scene:overflow-grate",
+            field_path: "title",
+            value: "Changed",
+            new_body: "Changed prose.",
+            expected_revision: 1,
+            to_parent: "unplaced",
+            to_index: 0,
+            type: "char",
+            author: "muse",
+          },
+        });
+        expect(denied.isError).toBe(true);
+        expect(parseToolJson(denied).code).toBe("PERMISSION_DENIED");
+      }
+      expect(snapshotRepo(repo)).toEqual(before);
+
+      const noteRes = await reviewer.callTool({
+        name: "add_note",
+        arguments: {
+          anchors: [{ entity_id: "scene:overflow-grate" }],
+          kind: "review",
+          body: "Pacing drags in the middle.",
+          author: "muse",
+        },
+      });
+      expect(noteRes.isError).toBeFalsy();
+      expect(readFileSync(join(repo, String(parseToolJson(noteRes).file_path)), "utf8")).toContain(
+        "Pacing drags in the middle.",
+      );
+      await reviewer.close();
+
+      const editor = await connectHttp(http.url, fullToken);
+      const editorTools = (await editor.listTools()).tools.map((t) => t.name);
+      expect(editorTools).toHaveLength(reviewTools.length + 4);
+      for (const name of [...reviewTools, "edit_body", "edit_field", "move_scene", "create_entity"]) {
+        expect(editorTools).toContain(name);
+      }
+      await editor.close();
+
+      const wrong = await fetch(http.url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: "Bearer wrong-token",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(wrong.status).toBe(401);
+    } finally {
+      await http.close();
+    }
+  });
+
+  it("refuses to start when the review token equals the main token or the main token is missing", async () => {
+    const ctx = new StoryRepoContext({ repoRoot: createTempRepo() });
+    await expect(
+      startHttpServer({ ctx, host: "127.0.0.1", port: 0, token: "same-token", reviewToken: "same-token" }),
+    ).rejects.toThrow(/must differ/);
+    await expect(
+      startHttpServer({ ctx, host: "127.0.0.1", port: 0, reviewToken: "review-only-token" }),
+    ).rejects.toThrow(/requires STORY_MCP_TOKEN/);
+  });
+
+  it("limits --notes-only to read and note tools", async () => {
+    const repo = createTempRepo();
+    const ctx = new StoryRepoContext({ repoRoot: repo, notesOnly: true });
+    const server = createStoryMcpServer(ctx);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.1.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names).toContain("add_note");
+      expect(names).not.toContain("edit_body");
+      const before = snapshotRepo(repo);
+      const denied = await client.callTool({
+        name: "edit_body",
+        arguments: { id: "scene:overflow-grate", new_body: "Changed.", expected_revision: 1, author: "muse" },
+      });
+      expect(parseToolJson(denied).code).toBe("PERMISSION_DENIED");
+      expect(snapshotRepo(repo)).toEqual(before);
+    } finally {
+      await client.close();
+      await server.close();
     }
   });
 });

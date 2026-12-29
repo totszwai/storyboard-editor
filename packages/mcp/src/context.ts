@@ -28,15 +28,18 @@ import {
 export interface StoryRepoContextOptions {
   repoRoot: string;
   readonly?: boolean;
+  notesOnly?: boolean;
 }
 
 export class StoryRepoContext {
   readonly repoRoot: string;
   readonly readonly: boolean;
+  readonly notesOnly: boolean;
 
   constructor(options: StoryRepoContextOptions) {
     this.repoRoot = resolve(options.repoRoot);
     this.readonly = Boolean(options.readonly);
+    this.notesOnly = Boolean(options.notesOnly);
   }
 
   resolveSafePath(relPath: string): string {
