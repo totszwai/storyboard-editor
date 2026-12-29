@@ -1,9 +1,10 @@
 import type { TtsSettings, TtsVoice } from "./types.js";
 
 export const KOKORO_MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
-/** fp32 ONNX weights avoid q8/fp16 numerical overflow in onnxruntime on Kokoro-82M. */
+/** WebGPU needs fp32 weights; fp16/q8 on WebGPU can produce static. WASM uses the lighter q8 model. */
 export const KOKORO_MODEL_DTYPE = "fp32" as const;
-export const KOKORO_MODEL_SIZE_MB = 311;
+export const KOKORO_WASM_DTYPE = "q8" as const;
+export const KOKORO_MODEL_SIZE_MB = 92;
 export const KOKORO_SAMPLE_RATE = 24_000;
 
 export const DEFAULT_NARRATOR_VOICE = "am_michael";

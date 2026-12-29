@@ -24,6 +24,8 @@ export interface PlayRequest {
   speed: number;
 }
 
+const PREFETCH_AHEAD = 3;
+
 export type ReadAloudButtonAction = "start" | "pause" | "resume" | "wait";
 
 /** What the Play/Pause button does. While a sentence is being generated it must not pause. */
@@ -176,10 +178,8 @@ export class ReadAloudPlayer {
       if (this.paused) await this.waitForResume();
       if (sessionId !== this.sessionId || signal.aborted) return;
 
-      // Pre-generate the next sentence while the current one plays.
-      if (idx + 1 < this.sentences.length) {
-        void this.fetchSentenceAudio(idx + 1, signal).catch(() => undefined);
-      }
+      // Pre-generate the next few sentences while the current one plays.
+      this.prefetchAhead(idx, signal);
 
       this.patchState({
         status: "playing",
@@ -217,6 +217,13 @@ export class ReadAloudPlayer {
     const waiters = this.resumeWaiters;
     this.resumeWaiters = [];
     for (const resolve of waiters) resolve();
+  }
+
+  private prefetchAhead(index: number, signal: AbortSignal) {
+    const last = Math.min(index + PREFETCH_AHEAD, this.sentences.length - 1);
+    for (let next = index + 1; next <= last; next++) {
+      void this.fetchSentenceAudio(next, signal).catch(() => undefined);
+    }
   }
 
   private playBuffer(audio: SynthesizedAudio, sessionId: number): Promise<void> {

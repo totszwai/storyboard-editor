@@ -1,6 +1,7 @@
 import { KokoroTTS } from "kokoro-js";
 import {
   KOKORO_MODEL_DTYPE,
+  KOKORO_WASM_DTYPE,
   KOKORO_MODEL_ID,
   KOKORO_SAMPLE_RATE,
   type TtsBackend,
@@ -99,7 +100,7 @@ async function loadModel(preference: TtsBackend): LoadedModel {
           progress: { status: "loading", backend, message: `Loading Kokoro (${backend.toUpperCase()})…` },
         });
         const tts = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
-          dtype: KOKORO_MODEL_DTYPE,
+          dtype: backend === "wasm" ? KOKORO_WASM_DTYPE : KOKORO_MODEL_DTYPE,
           device: backend,
           progress_callback: createProgressForwarder(backend),
         });

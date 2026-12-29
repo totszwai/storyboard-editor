@@ -114,3 +114,38 @@ describe("ReadAloudPlayer pause while generating", () => {
     player.dispose();
   });
 });
+
+describe("ReadAloudPlayer prefetch", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("generates up to three sentences ahead while the current one plays", async () => {
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    const requested: string[] = [];
+    const engine = {
+      id: "fake",
+      label: "fake",
+      onProgress: () => () => undefined,
+      warmUp: () => Promise.resolve(),
+      synthesize: (text: string) => {
+        requested.push(text);
+        return Promise.resolve({ samples: new Float32Array(2400), sampleRate: 24000 });
+      },
+      dispose: () => undefined,
+    } as unknown as TtsEngine;
+    const player = new ReadAloudPlayer(engine);
+    const sentences = [0, 1, 2, 3, 4, 5].map((index) => ({
+      index,
+      text: `Sentence ${index}.`,
+      spokenText: `Sentence ${index}.`,
+      start: index * 12,
+      end: index * 12 + 11,
+    }));
+
+    await player.play({ ...request, sentences });
+    await flush();
+    await flush();
+    expect(player.getState().status).toBe("playing");
+    expect(requested).toEqual(["Sentence 0.", "Sentence 1.", "Sentence 2.", "Sentence 3."]);
+    player.dispose();
+  });
+});
