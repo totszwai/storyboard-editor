@@ -1,0 +1,18 @@
+# Lockfiles
+package-lock.json linguist-generated=true -diff
+yarn.lock linguist-generated=true -diff
+pnpm-lock.yaml linguist-generated=true -diff
+Cargo.lock linguist-generated=true -diff
+poetry.lock linguist-generated=true -diff
+uv.lock linguist-generated=true -diff
+go.sum linguist-generated=true -diff
+composer.lock linguist-generated=true -diff
+Gemfile.lock linguist-generated=true -diff
+
+# Generated code & minified bundles
+dist/** linguist-generated=true
+build/** linguist-generated=true
+**/*.min.js linguist-generated=true -diff
+**/*.min.css linguist-generated=true -diff
+**/*.generated.* linguist-generated=true
+**/generated/** linguist-generated=true
