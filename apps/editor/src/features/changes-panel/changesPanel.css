@@ -1,0 +1,105 @@
+/* Changes & Notify panel: single column when it lives in the sidebar or is narrower than ~700px. */
+.changes-view {
+  container-type: inline-size;
+  height: 100%;
+}
+
+.sidebar-view > .pane-scroll:has(> .changes-view) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.changes-collapsible > .changes-collapsible-summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+.changes-collapsible > .changes-collapsible-summary::-webkit-details-marker { display: none; }
+.changes-collapsible > .changes-collapsible-summary::before {
+  content: "▸";
+  color: var(--muted);
+  font-size: 11px;
+  width: 10px;
+}
+.changes-collapsible[open] > .changes-collapsible-summary::before { content: "▾"; }
+
+.field-delta-row {
+  display: block;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.change-arrow { color: var(--muted); }
+
+.field-delta-disclosure > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11.5px;
+  padding: 2px 0;
+}
+.field-delta-disclosure[open] > summary { margin-bottom: 4px; }
+
+@container (max-width: 700px) {
+  .changes-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    overflow: hidden;
+  }
+  .changes-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+  .changes-sidebar {
+    order: -1;
+    flex: 0 0 auto;
+    gap: 6px;
+    max-height: 60%;
+    overflow: auto;
+  }
+  .changes-column {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    gap: 8px;
+  }
+  .section-header-row { flex-wrap: wrap; }
+  .diff-card, .panel-card, .pending-moves-box { padding: 8px 10px; }
+}
+
+/* The sidebar is always a single column, even when dragged wider than 700px. */
+.sidebar-pane .changes-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  overflow: hidden;
+}
+.sidebar-pane .changes-toolbar {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+}
+.sidebar-pane .changes-sidebar {
+  order: -1;
+  flex: 0 0 auto;
+  gap: 6px;
+  max-height: 60%;
+  overflow: auto;
+}
+.sidebar-pane .changes-column {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  gap: 8px;
+}
+.sidebar-pane .section-header-row { flex-wrap: wrap; }
+.sidebar-pane .diff-card,
+.sidebar-pane .panel-card,
+.sidebar-pane .pending-moves-box { padding: 8px 10px; }

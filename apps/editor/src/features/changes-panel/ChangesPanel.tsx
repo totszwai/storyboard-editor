@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import "./changesPanel.css";
 import {
   isNoteChangeItem,
   type ChangeSetLogEntry,
@@ -35,10 +36,9 @@ export interface ChangesPanelProps {
 }
 
 function formatVal(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "string") return value.length > 80 ? `"${value.slice(0, 80)}…"` : `"${value}"`;
-  const str = JSON.stringify(value);
-  return str.length > 90 ? `${str.slice(0, 90)}…` : str;
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "string") return `"${value}"`;
+  return JSON.stringify(value);
 }
 
 export function ChangesPanel({
@@ -76,6 +76,8 @@ export function ChangesPanel({
   const [committing, setCommitting] = useState(false);
   const [commitStatus, setCommitStatus] = useState<{ ok: boolean; output: string } | null>(null);
   const [notifyError, setNotifyError] = useState<string | null>(null);
+  const [notifyOpen, setNotifyOpen] = useState(true);
+  const [logOpen, setLogOpen] = useState(true);
 
   useEffect(() => {
     const validIds = new Set(participants.map((p) => p.id));
@@ -273,16 +275,18 @@ export function ChangesPanel({
                 </div>
 
                 {diff.fieldDeltas.length > 0 && (
+                  <FieldDeltaGroup count={diff.fieldDeltas.length}>
                   <div className="field-delta-list">
                     {diff.fieldDeltas.map((delta) => (
                       <div key={delta.fieldPath} className="field-delta-row">
-                        <code className="change-field">{delta.fieldPath}</code>
-                        <span className="change-before">{formatVal(delta.before)}</span>
-                        <span>→</span>
+                        <code className="change-field">{delta.fieldPath}:</code>{" "}
+                        <span className="change-before">{formatVal(delta.before)}</span>{" "}
+                        <span className="change-arrow">→</span>{" "}
                         <span className="change-after">{formatVal(delta.after)}</span>
                       </div>
                     ))}
                   </div>
+                  </FieldDeltaGroup>
                 )}
 
                 {diff.bodyChanged && (
@@ -358,8 +362,14 @@ export function ChangesPanel({
         </section>
 
         <aside className="changes-sidebar">
-          <div className="panel-card">
-            <h3>Notify Update</h3>
+          <details
+            className="panel-card changes-collapsible"
+            open={notifyOpen}
+            onToggle={(e) => setNotifyOpen(e.currentTarget.open)}
+          >
+            <summary className="changes-collapsible-summary">
+              <h3>Notify Update</h3>
+            </summary>
             {!isDesktop && (
               <div className="warn-banner">
                 Browser mode: cross-origin webhooks may be blocked by CORS unless the receiver sets
@@ -430,7 +440,7 @@ export function ChangesPanel({
                 ))}
               </div>
             )}
-          </div>
+          </details>
 
           {isDesktop && (
             <div className="panel-card">
@@ -468,8 +478,14 @@ export function ChangesPanel({
             </div>
           )}
 
-          <div className="panel-card">
-            <h3>Change-Set Log ({changeSetLog.length})</h3>
+          <details
+            className="panel-card changes-collapsible"
+            open={logOpen}
+            onToggle={(e) => setLogOpen(e.currentTarget.open)}
+          >
+            <summary className="changes-collapsible-summary">
+              <h3>Change-Set Log ({changeSetLog.length})</h3>
+            </summary>
             {changeSetLog.length === 0 ? (
               <div className="changes-empty-inline">No sent change-sets logged yet.</div>
             ) : (
@@ -505,9 +521,20 @@ export function ChangesPanel({
                 ))}
               </div>
             )}
-          </div>
+          </details>
         </aside>
       </div>
     </div>
+  );
+}
+
+/** Shows every field inline, or folds them under a disclosure when an entity changed more than 4 fields. */
+function FieldDeltaGroup({ count, children }: { count: number; children: ReactNode }) {
+  if (count <= 4) return <>{children}</>;
+  return (
+    <details className="field-delta-disclosure">
+      <summary>{count} fields changed</summary>
+      {children}
+    </details>
   );
 }
