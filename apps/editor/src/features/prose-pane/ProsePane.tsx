@@ -15,7 +15,7 @@ import {
   splitIntoSentences,
   type TtsSettings,
 } from "@storyboard-editor/tts";
-import { ReadAloudPlayer, type PlaybackState } from "../read-aloud/audioPlayer.js";
+import { ReadAloudPlayer, readAloudButtonAction, type PlaybackState } from "../read-aloud/audioPlayer.js";
 import { getSharedKokoroEngine } from "../read-aloud/kokoroEngine.js";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar.js";
 
@@ -219,14 +219,17 @@ export function ProsePane({
     const player = playerRef.current;
     if (!player || !ttsSettings.enabled || !readableProse.trim()) return;
     const st = player.getState();
-    if (st.status === "playing" || st.status === "loading") {
+    const action = readAloudButtonAction(st.status);
+    if (action === "pause") {
       void player.pause();
       return;
     }
-    if (st.status === "paused") {
+    if (action === "resume") {
       void player.resume();
       return;
     }
+    // Still generating: a second click must not pause and suspend the audio.
+    if (action === "wait") return;
 
     const liveEl = textareaRef.current;
     const start = liveEl ? (liveEl.selectionStart ?? caretRef.current.start) : caretRef.current.start;

@@ -24,6 +24,16 @@ export interface PlayRequest {
   speed: number;
 }
 
+export type ReadAloudButtonAction = "start" | "pause" | "resume" | "wait";
+
+/** What the Play/Pause button does. While a sentence is being generated it must not pause. */
+export function readAloudButtonAction(status: PlaybackStatus): ReadAloudButtonAction {
+  if (status === "playing") return "pause";
+  if (status === "paused") return "resume";
+  if (status === "loading") return "wait";
+  return "start";
+}
+
 export const VOICE_PREVIEW_SAMPLE =
   "The Copper Mill smelled of braised pork, river mist, and warm machine grease.";
 
@@ -33,6 +43,8 @@ export class ReadAloudPlayer {
   private sessionId = 0;
   private abortController: AbortController | null = null;
   private prefetchCache = new Map<number, Promise<SynthesizedAudio>>();
+  private paused = false;
+  private resumeWaiters: Array<() => void> = [];
   private sentences: readonly TtsSentence[] = [];
   private narratorVoice = "am_michael";
   private characterVoices: Readonly<Record<string, string>> = {};
@@ -121,6 +133,7 @@ export class ReadAloudPlayer {
       await ctx.resume();
     }
 
+    this.paused = false;
     this.sentences = request.sentences;
     this.narratorVoice = request.narratorVoice;
     this.characterVoices = request.characterVoices;
@@ -159,6 +172,10 @@ export class ReadAloudPlayer {
 
       if (sessionId !== this.sessionId || signal.aborted) return;
 
+      // Paused while this sentence was still being generated: hold it until resume().
+      if (this.paused) await this.waitForResume();
+      if (sessionId !== this.sessionId || signal.aborted) return;
+
       // Pre-generate the next sentence while the current one plays.
       if (idx + 1 < this.sentences.length) {
         void this.fetchSentenceAudio(idx + 1, signal).catch(() => undefined);
@@ -192,6 +209,16 @@ export class ReadAloudPlayer {
     }
   }
 
+  private waitForResume(): Promise<void> {
+    return new Promise<void>((resolve) => this.resumeWaiters.push(resolve));
+  }
+
+  private releaseResumeWaiters() {
+    const waiters = this.resumeWaiters;
+    this.resumeWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
   private playBuffer(audio: SynthesizedAudio, sessionId: number): Promise<void> {
     const ctx = this.ensureAudioContext();
     const buffer = ctx.createBuffer(1, audio.samples.length, audio.sampleRate);
@@ -218,6 +245,7 @@ export class ReadAloudPlayer {
 
   async pause(): Promise<void> {
     if (this.state.status !== "playing" && this.state.status !== "loading") return;
+    this.paused = true;
     if (this.audioCtx && this.audioCtx.state === "running") {
       await this.audioCtx.suspend();
     }
@@ -229,7 +257,11 @@ export class ReadAloudPlayer {
     if (this.audioCtx && this.audioCtx.state === "suspended") {
       await this.audioCtx.resume();
     }
-    this.patchState({ status: "playing" });
+    this.paused = false;
+    this.releaseResumeWaiters();
+    // Still generating the current sentence: show loading; runLoop starts it when ready.
+    const stillGenerating = !this.activeSource && this.state.currentIndex >= 0;
+    this.patchState({ status: stillGenerating ? "loading" : "playing" });
   }
 
   skip(delta: number): void {
@@ -276,6 +308,8 @@ export class ReadAloudPlayer {
 
   private stopInternal(emitIdle: boolean) {
     this.sessionId++;
+    this.paused = false;
+    this.releaseResumeWaiters();
     this.abortController?.abort();
     this.abortController = null;
     this.prefetchCache.clear();
