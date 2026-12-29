@@ -15,6 +15,7 @@ export {
   DEFAULT_TTS_SETTINGS,
   KOKORO_MODEL_DTYPE,
   KOKORO_WASM_DTYPE,
+  KOKORO_BACKEND_MODELS,
   KOKORO_MODEL_ID,
   KOKORO_MODEL_SIZE_MB,
   KOKORO_SAMPLE_RATE,
@@ -22,6 +23,9 @@ export {
   TTS_SPEED_OPTIONS,
   resolveKokoroVoice,
 } from "./voices.js";
+
+export { WEBGPU_FALLBACK_MESSAGE, WEBGPU_MAX_PEAK, checkAudioSamples, shouldFallbackToWasm } from "./audioCheck.js";
+export type { AudioCheck } from "./audioCheck.js";
 
 export {
   buildCastHints,

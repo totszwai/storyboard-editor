@@ -26,6 +26,9 @@ importers:
 
   apps/editor:
     dependencies:
+      '@huggingface/transformers':
+        specifier: 3.8.1
+        version: 3.8.1
       '@storyboard-editor/changes':
         specifier: workspace:*
         version: link:../../packages/changes

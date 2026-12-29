@@ -1,6 +1,7 @@
 import {
   KOKORO_MODEL_SIZE_MB,
   TTS_SPEED_OPTIONS,
+  WEBGPU_FALLBACK_MESSAGE,
 } from "@storyboard-editor/tts";
 import type { PlaybackState } from "./audioPlayer.js";
 
@@ -34,7 +35,8 @@ export function ReadAloudBar({
   const isPlaying = playback.status === "playing";
   const isModelDownloading =
     playback.progress.status === "downloading" ||
-    (playback.status === "loading" && playback.progress.status === "loading");
+    (playback.status === "loading" && playback.progress.status === "loading") ||
+    (isActive && playback.progress.message === WEBGPU_FALLBACK_MESSAGE);
 
   const playLabel = isPlaying
     ? "⏸ Pause"

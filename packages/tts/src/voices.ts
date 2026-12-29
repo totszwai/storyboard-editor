@@ -4,6 +4,20 @@ export const KOKORO_MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 /** WebGPU needs fp32 weights; fp16/q8 on WebGPU can produce static. WASM uses the lighter q8 model. */
 export const KOKORO_MODEL_DTYPE = "fp32" as const;
 export const KOKORO_WASM_DTYPE = "q8" as const;
+
+/**
+ * Model source per backend. WebGPU uses a patched fp32 graph that replaces the vocoder
+ * ConvTranspose layers, which onnxruntime-web's WebGPU backend computes incorrectly.
+ * The revision is pinned to a commit so the patched weights cannot change underneath us.
+ */
+export const KOKORO_BACKEND_MODELS = {
+  wasm: { modelId: KOKORO_MODEL_ID, revision: "main", dtype: KOKORO_WASM_DTYPE },
+  webgpu: {
+    modelId: "DevAmarnadhCG/Kokoro-82M-v1.0-ONNX-webgpu",
+    revision: "7d1a298d7e12fbfdd1e24a1d35f6c5181a0ad41a",
+    dtype: KOKORO_MODEL_DTYPE,
+  },
+} as const;
 export const KOKORO_MODEL_SIZE_MB = 92;
 export const KOKORO_SAMPLE_RATE = 24_000;
 
