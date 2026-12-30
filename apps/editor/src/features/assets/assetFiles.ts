@@ -18,7 +18,7 @@ export interface PickedAssetFile {
 export interface StoredAssetFile {
   /** Path relative to the story repo root, forward slashes. */
   path: string;
-  sha256: string;
+  sha256?: string;
   copied: boolean;
 }
 

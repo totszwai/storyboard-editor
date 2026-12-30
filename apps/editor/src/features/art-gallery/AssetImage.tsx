@@ -8,7 +8,7 @@ export type AssetImageState =
   | { status: "missing" };
 
 /** Loads an asset as an object URL and revokes it when the component unmounts or the source changes. */
-export function useAssetImage(storyRoot: string | null, relativePath: string | null): AssetImageState {
+export function useAssetImage(storyRoot: string | null, relativePath: string | null, version = 0): AssetImageState {
   const [state, setState] = useState<AssetImageState>({ status: "loading" });
 
   useEffect(() => {
@@ -32,7 +32,8 @@ export function useAssetImage(storyRoot: string | null, relativePath: string | n
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [storyRoot, relativePath]);
+    // version changes whenever an image is stored, so a replaced file at the same path reloads.
+  }, [storyRoot, relativePath, version]);
 
   return state;
 }
@@ -42,13 +43,15 @@ export function AssetImage({
   path,
   alt,
   className,
+  version,
 }: {
   storyRoot: string | null;
   path: string;
   alt: string;
   className?: string;
+  version?: number;
 }) {
-  const image = useAssetImage(storyRoot, path);
+  const image = useAssetImage(storyRoot, path, version);
   if (image.status === "ready") return <img className={className} src={image.url} alt={alt} />;
   return (
     <div className={"art-placeholder " + (className ?? "")} title={path}>

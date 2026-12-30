@@ -31,7 +31,6 @@
           "entity_ref",
           "asset_type",
           "path",
-          "sha256",
           "status"
         ],
         "properties": {
@@ -45,6 +44,7 @@
             "type": "string",
             "enum": [
               "turnaround",
+              "portraits",
               "expression-sheet",
               "environment-plate",
               "prop-sheet",

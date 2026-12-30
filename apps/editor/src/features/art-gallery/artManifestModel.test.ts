@@ -18,7 +18,6 @@ const files: VirtualFile[] = [
   },
   { path: "bible/characters/orin.md", content: "---\nid: char:orin\nrevision: 1\nname: Orin\n---\n" },
 ];
-const sha = "a".repeat(64);
 const dirty = new Set<string>();
 
 function dataOf(list: VirtualFile[], path: string): Record<string, unknown> {
@@ -33,7 +32,6 @@ describe("art manifest model", () => {
       entityRef: "char:mira-vance",
       assetType: "concept",
             path: "assets/characters/mira-vance/concept.png",
-      sha256: sha,
       author: "eric",
     });
     expect(added.error).toBeUndefined();
@@ -46,12 +44,11 @@ describe("art manifest model", () => {
         entity_ref: "char:mira-vance",
         asset_type: "concept",
         path: "assets/characters/mira-vance/concept.png",
-        sha256: sha,
         status: "wip",
       },
     ]);
     const mira = indexStoryFiles(added.files).entitiesByKey.get("char:mira-vance")!;
-    expect(mira.data.asset_refs).toEqual([{ asset_id: "asset:mira-vance-concept", path: "assets/characters/mira-vance/concept.png", sha256: sha }]);
+    expect(mira.data.asset_refs).toEqual([{ asset_id: "asset:mira-vance-concept", path: "assets/characters/mira-vance/concept.png" }]);
     expect(mira.body.trim()).toBe("Mira body.");
     expect(added.dirtyPaths.sort()).toEqual(["art/manifest.json", "bible/characters/mira-vance.md"]);
     expect(added.pending.items.length).toBeGreaterThanOrEqual(2);
@@ -61,13 +58,12 @@ describe("art manifest model", () => {
       entityRef: "char:mira-vance@gown",
       assetType: "turnaround",
             path: "assets/characters/mira-vance/variant-gown.png",
-      sha256: sha,
       fieldPath: ["visual_anchor", "variants", 0, "asset_ref"],
       author: "eric",
     });
     expect(second.assetId).toBe("asset:mira-vance-variant-gown");
     const variants = (dataOf(second.files, "bible/characters/mira-vance.md").visual_anchor as { variants: { asset_ref: unknown }[] }).variants;
-    expect(variants[0].asset_ref).toEqual({ asset_id: "asset:mira-vance-variant-gown", path: "assets/characters/mira-vance/variant-gown.png", sha256: sha });
+    expect(variants[0].asset_ref).toEqual({ asset_id: "asset:mira-vance-variant-gown", path: "assets/characters/mira-vance/variant-gown.png" });
     expect(listManifestAssets(indexStoryFiles(second.files))[1].entity_ref).toBe("char:mira-vance@gown");
     expect(collectGalleryImages(indexStoryFiles(second.files).entitiesByKey.get("char:mira-vance")!, indexStoryFiles(second.files))).toHaveLength(2);
 
@@ -81,7 +77,6 @@ describe("art manifest model", () => {
     expect((dataOf(linked.files, "bible/characters/orin.md").expression_and_voice as Record<string, unknown>).expression_sheet_ref).toEqual({
       asset_id: "asset:mira-vance-concept",
       path: "assets/characters/mira-vance/concept.png",
-      sha256: sha,
     });
   });
 
@@ -91,7 +86,6 @@ describe("art manifest model", () => {
       entityRef: "char:mira-vance",
       assetType: "concept",
             path: "assets/characters/mira-vance/concept.png",
-      sha256: sha,
       author: "eric",
     });
     state = addArtImage(state.files, new Set(state.dirtyPaths), state.pending, {
@@ -99,7 +93,6 @@ describe("art manifest model", () => {
       entityRef: "char:orin",
       assetType: "concept",
             path: "assets/characters/orin/concept.png",
-      sha256: sha,
       author: "eric",
     });
     const shared = linkExistingArtAsset(state.files, new Set(state.dirtyPaths), state.pending, {

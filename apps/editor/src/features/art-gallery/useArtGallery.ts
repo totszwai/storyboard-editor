@@ -3,22 +3,20 @@ import { indexStoryFiles, type VirtualFile } from "@storyboard-editor/repo";
 import { parseEntityId } from "@storyboard-editor/schema";
 import type { PendingChangesState } from "@storyboard-editor/changes";
 import type { FolderHandle } from "../../folderLoader.js";
-import {
-  canUseAssetFiles,
-  listEntityAssetImages,
-  pickAssetFile,
-  storeEntityAsset,
-  storyRootPath,
-} from "../assets/assetFiles.js";
+import { canUseAssetFiles, listEntityAssetImages, pickAssetFile, storyRootPath } from "../assets/assetFiles.js";
+import { archiveSlotImage, storeConceptImage, writeSlotImage } from "../assets/artFileOps.js";
 import type { ArtActions } from "./ArtGallery.js";
 import {
   addArtImage,
+  archiveAndRemoveArtImage,
   assetFolderForRef,
-  conventionalAssetBaseName,
   linkExistingArtAsset,
   removeArtImage,
+  setSlotImage,
   type ArtEditResult,
+  type ArtTarget,
 } from "./artManifestModel.js";
+import { isArchivedAssetPath } from "./artSlots.js";
 
 export interface ArtEditorState {
   files: VirtualFile[] | null;
@@ -39,12 +37,16 @@ export interface UseArtGalleryOptions {
 
 const IMAGE_FILTERS = [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "avif"] }];
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function useArtGallery({ state, pushSnapshot, applyResult, setStatusMessage }: UseArtGalleryOptions): ArtActions {
   // File dialogs are awaited, so edits afterwards read the latest state through this ref.
   const stateRef = useRef(state);
   stateRef.current = state;
   const storyRoot = storyRootPath(state.folderHandle);
-  // Bumped after storing an image so galleries re-list their entity folder.
+  // Bumped after storing an image so galleries re-list their entity folder and reload previews.
   const [folderVersion, setFolderVersion] = useState(0);
 
   const commit = useCallback(
@@ -63,7 +65,12 @@ export function useArtGallery({ state, pushSnapshot, applyResult, setStatusMessa
   );
 
   const onAddArtImage = useCallback(
-    (entityKey: string, entityRef: string, assetType: string, fieldPath?: (string | number)[]) => {
+    (
+      entityKey: string,
+      entityRef: string,
+      target: ArtTarget,
+      current?: { asset_id: string; path: string; unlinked?: boolean },
+    ) => {
       void (async () => {
         try {
           const root = storyRootPath(stateRef.current.folderHandle);
@@ -76,23 +83,47 @@ export function useArtGallery({ state, pushSnapshot, applyResult, setStatusMessa
           }
           const picked = await pickAssetFile(IMAGE_FILTERS, root);
           if (!picked) return;
-          const baseName = conventionalAssetBaseName(assetType, parseEntityId(entityRef)?.variant);
-          const stored = await storeEntityAsset(picked, root, folder, baseName);
+
+          if (target.kind === "concept") {
+            const stored = await storeConceptImage(picked, root, folder);
+            setFolderVersion((version) => version + 1);
+            commit((latest) =>
+              addArtImage(latest.files, latest.dirtyPaths, latest.pending, {
+                entityKey,
+                entityRef,
+                assetType: "concept",
+                path: stored.path,
+                author: latest.author.trim() || "eric",
+              }),
+            );
+            setStatusMessage(stored.copied ? "Copied " + picked.name + " to " + stored.path : null);
+            return;
+          }
+
+          const baseName =
+            target.kind === "variant" ? "variant-" + (parseEntityId(entityRef)?.variant ?? "variant") : target.base;
+          const written = await writeSlotImage(picked, root, folder, baseName, current?.path);
           setFolderVersion((version) => version + 1);
+          if (written.unchanged && current && !current.unlinked) {
+            setStatusMessage("That image is already in this slot.");
+            return;
+          }
           commit((latest) =>
-            addArtImage(latest.files, latest.dirtyPaths, latest.pending, {
+            setSlotImage(latest.files, latest.dirtyPaths, latest.pending, {
               entityKey,
               entityRef,
-              assetType,
-              path: stored.path,
-              sha256: stored.sha256,
-              fieldPath,
+              assetType: target.kind === "variant" ? "concept" : target.assetType,
+              currentAssetId: current && !current.unlinked ? current.asset_id : undefined,
+              path: written.path,
+              fieldPath: target.kind === "variant" ? target.fieldPath : undefined,
               author: latest.author.trim() || "eric",
             }),
           );
-          setStatusMessage(stored.copied ? "Copied " + picked.name + " to " + stored.path : null);
+          if (!written.unchanged) {
+            setStatusMessage(written.archivedPath ? "Replaced image; previous one kept as " + written.archivedPath : null);
+          }
         } catch (error) {
-          setStatusMessage("Could not add image: " + (error instanceof Error ? error.message : String(error)));
+          setStatusMessage("Could not add image: " + errorText(error));
         }
       })();
     },
@@ -114,16 +145,39 @@ export function useArtGallery({ state, pushSnapshot, applyResult, setStatusMessa
   );
 
   const onRemoveArtImage = useCallback(
-    (entityKey: string, assetId: string) => {
-      commit((latest) =>
-        removeArtImage(latest.files, latest.dirtyPaths, latest.pending, {
-          entityKey,
-          assetId,
-          author: latest.author.trim() || "eric",
-        }),
-      );
+    (entityKey: string, image: { asset_id: string; path: string }, isSlot: boolean) => {
+      void (async () => {
+        try {
+          const author = () => stateRef.current.author.trim() || "eric";
+          const root = storyRootPath(stateRef.current.folderHandle);
+          // A slot image left in the folder would reappear in its slot, so archive it instead.
+          if (!isSlot || !root || isArchivedAssetPath(image.path)) {
+            commit((latest) =>
+              removeArtImage(latest.files, latest.dirtyPaths, latest.pending, {
+                entityKey,
+                assetId: image.asset_id,
+                author: author(),
+              }),
+            );
+            return;
+          }
+          const archivedPath = await archiveSlotImage(root, image.path);
+          setFolderVersion((version) => version + 1);
+          commit((latest) =>
+            archiveAndRemoveArtImage(latest.files, latest.dirtyPaths, latest.pending, {
+              entityKey,
+              assetId: image.asset_id,
+              path: image.path,
+              archivedPath,
+              author: author(),
+            }),
+          );
+        } catch (error) {
+          setStatusMessage("Could not remove image: " + errorText(error));
+        }
+      })();
     },
-    [commit],
+    [commit, setStatusMessage],
   );
 
   const listFolderImages = useCallback(
