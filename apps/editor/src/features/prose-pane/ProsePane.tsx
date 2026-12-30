@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   resolveChapterDraftPath,
   resolveSceneProse,
@@ -23,6 +23,11 @@ import { ReadAloudBar } from "../read-aloud/ReadAloudBar.js";
 import { useAutoFollow } from "../read-aloud/useAutoFollow.js";
 import { SceneMetadataCard } from "./SceneMetadataCard.js";
 import { parseSceneMetadata, replaceProseAfterMetadata } from "./sceneMetadata.js";
+import {
+  readProseSelection,
+  restoreProseSelection,
+  type ProseSelection,
+} from "./proseSelection.js";
 
 export interface ProsePaneProps {
   entity: StoryEntity;
@@ -375,6 +380,41 @@ export function ProsePane({
     }
   }
 
+  // The highlighted prose is a div, so its selection lives in window.getSelection(), not in a textarea.
+  const proseSelectionRef = useRef<ProseSelection | null>(null);
+  const userClearedSelectionRef = useRef(false);
+
+  const captureProseSelection = useCallback(() => {
+    const container = readingContainerRef.current;
+    if (!container) return;
+    const selection = readProseSelection(container, window.getSelection());
+    if (selection) {
+      proseSelectionRef.current = selection;
+      userClearedSelectionRef.current = false;
+      caretRef.current = { start: selection.start, end: selection.end };
+      setSelectedQuote(selection.quote);
+      return;
+    }
+    // Only a deliberate click or key press inside the prose clears the saved quote; re-renders also drop it.
+    if (userClearedSelectionRef.current) {
+      proseSelectionRef.current = null;
+      setSelectedQuote("");
+    }
+    userClearedSelectionRef.current = false;
+  }, []);
+
+  // Playback re-renders the highlighted prose on every sentence, which drops the DOM selection; put it back.
+  useLayoutEffect(() => {
+    const container = readingContainerRef.current;
+    const saved = proseSelectionRef.current;
+    if (!container || !saved) return;
+    if (!readProseSelection(container, window.getSelection())) restoreProseSelection(container, saved);
+  });
+
+  useEffect(() => {
+    proseSelectionRef.current = null;
+  }, [entity.id, entity.path]);
+
   function handleChangeSpeed(nextSpeed: number) {
     playerRef.current?.setSpeed(nextSpeed);
     onChangeTtsSettings?.({ ...ttsSettings, speed: nextSpeed });
@@ -406,7 +446,19 @@ export function ProsePane({
       showSuggestions ? suggestionRanges : [],
     );
     return (
-      <div className="prose-body prose-highlighted" ref={readingContainerRef} tabIndex={-1}>
+      <div
+        className="prose-body prose-highlighted"
+        ref={readingContainerRef}
+        tabIndex={-1}
+        onMouseUp={captureProseSelection}
+        onKeyUp={captureProseSelection}
+        onMouseDown={() => {
+          userClearedSelectionRef.current = true;
+        }}
+        onKeyDown={() => {
+          userClearedSelectionRef.current = true;
+        }}
+      >
         {segments.map((seg, idx) => {
           if (seg.isReading) {
             return (
@@ -509,9 +561,14 @@ export function ProsePane({
           <button
             type="button"
             className="btn btn-xs"
+            onMouseDown={(e) => {
+              // Keep the prose selection visible and intact while the button takes the click.
+              if (proseSelectionRef.current) e.preventDefault();
+            }}
             onClick={() => {
               onAddProseNote(selectedQuote || undefined);
               setSelectedQuote("");
+              proseSelectionRef.current = null;
             }}
           >
             {selectedQuote ? "+ Note on selection" : "+ Add prose note"}
