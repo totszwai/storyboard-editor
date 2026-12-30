@@ -31,12 +31,26 @@ function deriveNoteTitle(title: string | undefined, body: string, firstEntityId:
   return words || firstEntityId.replace(/:/g, "-");
 }
 
+const LIST_ITEM_PATTERN = /^\s*(\d+[.)]|[-*])\s+/gm;
+const MAX_LIST_ITEMS = 3;
+const MAX_BODY_LENGTH = 1500;
+
+export function isNoteTooBroad(body: string): boolean {
+  const listItemCount = body.match(LIST_ITEM_PATTERN)?.length ?? 0;
+  return listItemCount > MAX_LIST_ITEMS || body.length > MAX_BODY_LENGTH;
+}
+
 export function registerAddNoteTool(server: McpServer, ctx: StoryRepoContext): void {
   server.registerTool(
     "add_note",
     {
       description:
-        "Create a new review note in .notes/<slug>.md anchored to one or more entities. Does not bump story entity revisions. kind=suggestion proposes replacement wording (proposed_text, reason) for an exact quote in the anchored field (default body); the quote must exist in the current text.",
+        "Create a new review note in .notes/<slug>.md anchored to one or more entities. Does not bump story entity revisions. " +
+          "Write one issue per note, anchored to the exact quote it concerns. Use kind=suggestion with proposed_text whenever there is a concrete fix. " +
+          "An issue spanning a whole scene becomes a plain review or question note anchored to the closest quote, with no proposed_text. " +
+          "Write at most one short summary note per review, holding only the verdict and never a list of issues. " +
+          "Notes listing more than 3 items or longer than 1500 characters are rejected. " +
+          "kind=suggestion proposes replacement wording (proposed_text, reason) for an exact quote in the anchored field (default body); the quote must exist in the current text.",
       inputSchema: {
         anchors: z.array(anchorSchema).min(1).describe("One or more entity/field/quote anchors."),
         kind: z.enum(["review", "question", "idea", "decision", "suggestion"]).describe("Note kind."),
@@ -58,6 +72,12 @@ export function registerAddNoteTool(server: McpServer, ctx: StoryRepoContext): v
       },
     },
     async ({ anchors, kind, body, author, title, proposed_text, reason, severity }) => {
+      if (isNoteTooBroad(body)) {
+        return errJson(
+          "One issue per note: split this into separate add_note calls, each anchored to its own quote. Keep any summary to a short verdict.",
+          { code: "NOTE_TOO_BROAD" },
+        );
+      }
       const index = ctx.loadIndex();
       const cleanAuthor = normalizeAuthor(author);
       const nowIso = new Date().toISOString();

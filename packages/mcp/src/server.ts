@@ -23,6 +23,17 @@ import { registerValidateTool } from "./tools/validate.js";
 export const MCP_SERVER_NAME = "storyboard-editor-mcp";
 export const MCP_SERVER_VERSION = "0.1.0";
 
+export const MCP_SERVER_INSTRUCTIONS = [
+  "Story repository tools for reading, editing, and reviewing story entities and notes.",
+  "",
+  "How to review:",
+  "- Write one issue per note, anchored to the exact quote it concerns.",
+  "- Use kind \"suggestion\" with proposed_text whenever there is a concrete fix.",
+  "- An issue spanning a whole scene becomes a plain review or question note anchored to the closest quote, with no proposed_text.",
+  "- Write at most one short summary note per review, holding only the verdict and never a list of issues.",
+  "- add_note rejects notes that list more than 3 items or exceed 1500 characters (NOTE_TOO_BROAD).",
+].join("\n");
+
 /** `review` may read and write notes/review cursors, but never story entities. */
 export type McpRole = "full" | "review";
 
@@ -32,6 +43,8 @@ export function createStoryMcpServer(ctx: StoryRepoContext, role: McpRole = "ful
   const server = new McpServer({
     name: MCP_SERVER_NAME,
     version: MCP_SERVER_VERSION,
+  }, {
+    instructions: MCP_SERVER_INSTRUCTIONS,
   });
 
   // Read-only tools (always registered)
