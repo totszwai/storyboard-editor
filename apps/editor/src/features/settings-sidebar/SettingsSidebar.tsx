@@ -10,6 +10,12 @@ import {
 import { PARTICIPANT_PRESETS } from "../../participantsConfig.js";
 import { ReadAloudPlayer, type PlaybackState } from "../read-aloud/audioPlayer.js";
 import { getSharedKokoroEngine } from "../read-aloud/kokoroEngine.js";
+import {
+  DEFAULT_TEXT_SIZE,
+  MAX_TEXT_SIZE,
+  MIN_TEXT_SIZE,
+  TEXT_SIZE_STEP,
+} from "../text-size/textSize.js";
 
 export interface SettingsSidebarProps {
   author: string;
@@ -20,6 +26,8 @@ export interface SettingsSidebarProps {
   ttsSettings?: TtsSettings;
   onChangeTtsSettings?: (next: TtsSettings) => void;
   castCharIds?: string[];
+  textSize?: number;
+  onChangeTextSize?: (next: number) => void;
 }
 
 export function SettingsSidebar({
@@ -31,6 +39,8 @@ export function SettingsSidebar({
   ttsSettings = DEFAULT_TTS_SETTINGS,
   onChangeTtsSettings,
   castCharIds = [],
+  textSize = DEFAULT_TEXT_SIZE,
+  onChangeTextSize,
 }: SettingsSidebarProps) {
   const [draft, setDraft] = useState<ParticipantConfig[]>(() => structuredClone(participants));
   const [newId, setNewId] = useState("");
@@ -150,6 +160,24 @@ export function SettingsSidebar({
           </label>
           <p className="settings-hint">
             Used for revision metadata (updated_by), notes, and change-sets.
+          </p>
+        </div>
+
+        <div className="settings-section">
+          <div className="settings-section-title">Appearance</div>
+          <label className="settings-field">
+            <span>Text size: {textSize}%</span>
+            <input
+              type="range"
+              min={MIN_TEXT_SIZE}
+              max={MAX_TEXT_SIZE}
+              step={TEXT_SIZE_STEP}
+              value={textSize}
+              onChange={(e) => onChangeTextSize?.(Number(e.target.value))}
+            />
+          </label>
+          <p className="settings-hint">
+            Scales the whole app. Ctrl/Cmd + and Ctrl/Cmd − change it, Ctrl/Cmd 0 resets it.
           </p>
         </div>
 
