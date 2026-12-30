@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { NoteReplyInput } from "./NoteReplyInput.js";
 import {
   CollapsedNoteLine,
@@ -8,7 +8,10 @@ import {
   type NoteReadProps,
 } from "./NoteReadControls.js";
 import { PanelSuggestion } from "./SuggestionPreview.js";
-import type { NoteAnchor, NoteEntity, StoryEntity, StoryIndex } from "@storyboard-editor/repo";
+import { parseSceneMetadata } from "../prose-pane/sceneMetadata.js";
+import { bodyQuoteAnchor, locateNoteQuote } from "../note-quote/quoteRange.js";
+import { noteQuoteCardProps, pinNoteQuote } from "../note-quote/noteQuoteFocus.js";
+import { resolveSceneProse, type NoteAnchor, type NoteEntity, type StoryEntity, type StoryIndex } from "@storyboard-editor/repo";
 import {
   NOTE_KINDS,
   type NoteAnchorResolution,
@@ -77,6 +80,21 @@ export function NotesPanel({
   const [body, setBody] = useState("");
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [linkChangeSet, setLinkChangeSet] = useState(Boolean(latestChangeSetId));
+
+  // Same visible prose the Prose view shows, so quote lookups agree (scene metadata header stripped).
+  const resolvedSceneProse = entity.kind === "scene" ? resolveSceneProse(entity, index) : null;
+  const quoteProseStart =
+    resolvedSceneProse && !resolvedSceneProse.missing
+      ? parseSceneMetadata(resolvedSceneProse.prose, entity.data).proseStart
+      : 0;
+  const quoteProse = resolvedSceneProse ? resolvedSceneProse.prose.slice(quoteProseStart) : entity.body;
+
+  function handleCardClick(event: MouseEvent<HTMLElement>, note: NoteEntity) {
+    const target = event.target as HTMLElement;
+    const control = target.closest("button, textarea, input, select, a");
+    if (control && control !== event.currentTarget) return;
+    if (bodyQuoteAnchor(note, entity.id)) pinNoteQuote(note.id);
+  }
 
   useEffect(() => {
     if (draftTarget && draftTarget.entityId === entity.id) {
@@ -245,6 +263,8 @@ export function NotesPanel({
           return (
             <div
               key={note.id}
+              {...(bodyQuoteAnchor(note, entity.id) ? noteQuoteCardProps(note.id) : {})}
+              onClick={(event) => handleCardClick(event, note)}
               className={`note-card ${isFocused ? "note-card-focused" : ""} ${isOrphaned ? "note-card-orphaned" : ""}`}
             >
               <div className="note-card-header">
@@ -272,13 +292,7 @@ export function NotesPanel({
                       <span className="entity-path">@{resolved.anchor.field_path}</span>
                     )}
                     {resolved.anchor.quote && (
-                      <span className="note-quote-inline">
-                        &ldquo;
-                        {resolved.anchor.quote.length > 90
-                          ? `${resolved.anchor.quote.slice(0, 90)}…`
-                          : resolved.anchor.quote}
-                        &rdquo;
-                      </span>
+                      <span className="note-quote-inline">&ldquo;{resolved.anchor.quote}&rdquo;</span>
                     )}
                     {resolved.status === "reanchored" && resolved.updatedFieldPath && (
                       <button
@@ -296,6 +310,11 @@ export function NotesPanel({
                     )}
                   </div>
                 ))}
+
+              {bodyQuoteAnchor(note, entity.id) &&
+                !locateNoteQuote(note, entity.id, quoteProse, quoteProseStart) && (
+                  <div className="note-quote-missing">quote not found</div>
+                )}
 
               <div className="note-body">{note.body.trim()}</div>
 

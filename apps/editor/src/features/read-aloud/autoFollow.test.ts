@@ -12,6 +12,13 @@ describe("nextFollowState", () => {
   });
 });
 
+describe("note click", () => {
+  it("pauses auto-follow like a manual scroll", () => {
+    expect(nextFollowState(true, "note-click")).toBe(false);
+    expect(nextFollowState(false, "note-click")).toBe(false);
+  });
+});
+
 describe("centeredScrollTop", () => {
   const box = { scrollTop: 100, clientHeight: 400, scrollHeight: 4000 };
 

@@ -2619,3 +2619,37 @@ html, body, #root {
 .prose-pane .prose-highlighted:focus {
   outline: none;
 }
+
+/* Note quote focus: one-line quote previews, and the focused quote highlight in the prose. */
+.note-quote-inline,
+.prose-margin-quote {
+  display: block;
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-card .note-quote-inline {
+  cursor: pointer;
+}
+
+.note-quote-missing {
+  font-size: 11px;
+  color: #d9534f;
+}
+
+/* Distinct from the blue read-aloud sentence; when both cover the same words, the blue underline keeps the sentence visible. */
+.prose-mark-quote {
+  background: rgba(236, 72, 153, 0.38);
+  outline: 2px solid rgba(236, 72, 153, 0.9);
+  border-radius: 3px;
+  color: inherit;
+  cursor: text;
+}
+
+.prose-mark-quote.prose-mark-reading {
+  box-shadow: inset 0 -3px 0 rgba(96, 165, 250, 0.95);
+}
