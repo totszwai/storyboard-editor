@@ -156,3 +156,66 @@ describe("findDiskOverwrites", () => {
     expect(overwrites).toEqual([note]);
   });
 });
+
+describe("stale structure after undo", () => {
+  const book = "outline/book-ironwater-spine.md";
+  const oldBook = "chapter_order:\n- ch:a\n";
+  const newBook = "chapter_order:\n- ch:a\n- ch:b\n";
+
+  it("reload from disk restores a clean parent file that undo reverted", () => {
+    const result = mergeDiskChanges({
+      files: [{ path: book, content: oldBook }],
+      savedFiles: [{ path: book, content: newBook }],
+      dirtyPaths: new Set(),
+      baseline: stamps({ [book]: [2, 30] }),
+      conflicts: new Set(),
+      diskStamps: stamps({ [book]: [2, 30] }),
+      diskContents: new Map([[book, newBook]]),
+    });
+    expect(result.files).toEqual([{ path: book, content: newBook }]);
+    expect(result.applied).toEqual([book]);
+  });
+
+  it("live poll restores a clean parent file that undo reverted without re-reading it", () => {
+    const result = mergeDiskChanges({
+      files: [{ path: book, content: oldBook }, { path: "chapters/b/card.md", content: "b" }],
+      savedFiles: [{ path: book, content: newBook }, { path: "chapters/b/card.md", content: "b" }],
+      dirtyPaths: new Set(),
+      baseline: stamps({ [book]: [2, 30], "chapters/b/card.md": [2, 1] }),
+      conflicts: new Set(),
+      diskStamps: stamps({ [book]: [2, 30], "chapters/b/card.md": [2, 1] }),
+      diskContents: new Map(),
+    });
+    expect(result.files).toContainEqual({ path: book, content: newBook });
+    expect(result.applied).toEqual([book]);
+  });
+
+  it("keeps unsaved edits to a parent file whose disk content is unchanged", () => {
+    const edited = oldBook + "title: mine\n";
+    const result = mergeDiskChanges({
+      files: [{ path: book, content: edited }],
+      savedFiles: [{ path: book, content: oldBook }],
+      dirtyPaths: new Set([book]),
+      baseline: stamps({ [book]: [1, 20] }),
+      conflicts: new Set(),
+      diskStamps: stamps({ [book]: [3, 20] }),
+      diskContents: new Map([[book, oldBook]]),
+    });
+    expect(result.files).toEqual([{ path: book, content: edited }]);
+    expect(result.conflicts.size).toBe(0);
+  });
+
+  it("drops a clean file that undo brought back after it was deleted on disk", () => {
+    const result = mergeDiskChanges({
+      files: [{ path: "chapters/gone/card.md", content: "g" }, { path: "chapters/new/card.md", content: "n" }],
+      savedFiles: [{ path: "chapters/gone/card.md", content: "g" }],
+      dirtyPaths: new Set(["chapters/new/card.md"]),
+      baseline: stamps({}),
+      conflicts: new Set(),
+      diskStamps: stamps({}),
+      diskContents: new Map(),
+    });
+    expect(result.files).toEqual([{ path: "chapters/new/card.md", content: "n" }]);
+    expect(result.removed).toEqual(["chapters/gone/card.md"]);
+  });
+});
