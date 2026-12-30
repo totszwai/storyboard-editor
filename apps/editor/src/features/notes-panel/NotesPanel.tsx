@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 import { NoteReplyInput } from "./NoteReplyInput.js";
+import {
+  CollapsedNoteLine,
+  NoteReadButton,
+  shouldCollapseNote,
+
+  type NoteReadProps,
+} from "./NoteReadControls.js";
 import { PanelSuggestion } from "./SuggestionPreview.js";
 import type { NoteAnchor, NoteEntity, StoryEntity, StoryIndex } from "@storyboard-editor/repo";
 import {
@@ -36,6 +43,7 @@ export interface NotesPanelProps {
   index: StoryIndex;
   onAcceptSuggestion?: (note: NoteEntity) => void;
   onRejectSuggestion?: (note: NoteEntity, reply?: string) => void;
+  read: NoteReadProps;
 }
 
 function formatShortTime(iso: string): string {
@@ -59,6 +67,7 @@ export function NotesPanel({
   index,
   onAcceptSuggestion,
   onRejectSuggestion,
+  read,
 }: NotesPanelProps) {
   const [composerOpen, setComposerOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -225,6 +234,13 @@ export function NotesPanel({
           const resolution = resolutions.get(note.id);
           const isOrphaned = resolution?.isOrphaned ?? false;
           const isFocused = focusedNoteId === note.id;
+          if (shouldCollapseNote(note, read.reader, read.expandedIds.has(note.id))) {
+            return (
+              <div key={note.id} className={`note-card note-card-collapsed ${isFocused ? "note-card-focused" : ""}`}>
+                <CollapsedNoteLine note={note} onSetExpanded={read.onSetExpanded} />
+              </div>
+            );
+          }
 
           return (
             <div
@@ -330,8 +346,9 @@ export function NotesPanel({
                   disabled={!(replyDrafts[note.id] ?? "").trim()}
                   onClick={() => handleSubmitReply(note)}
                 >
-                  Reply
+                    Reply
                 </button>
+                <NoteReadButton note={note} {...read} />
               </div>
 
               <div className="note-status-actions">

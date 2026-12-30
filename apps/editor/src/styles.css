@@ -2560,3 +2560,28 @@ html, body, #root {
 .status-item.status-conflict { color: var(--warn); }
 
 .welcome-reopen { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+
+.note-card-collapsed {
+  padding: 4px 8px;
+}
+
+.note-collapsed-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+
+.note-collapsed-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}

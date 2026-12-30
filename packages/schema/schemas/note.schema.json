@@ -155,6 +155,15 @@
       "type": "string",
       "minLength": 1,
       "description": "Optional id of who resolved the note."
+    },
+    "read_by": {
+      "type": "array",
+      "description": "Optional participant ids that marked the note as read. Cleared (except the actor) when a reply is added or the body changes. Missing means unread for everyone.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
     }
   },
   "additionalProperties": false,

@@ -43,11 +43,13 @@ describe("note replies", () => {
       entity, index: indexStoryFiles([]), notes: [note], resolutions: new Map(), author: "eric",
       onClearDraftTarget: noop, onCreateNote: noop, onReplyNote: noop,
       onSetNoteStatus: noop, onUpdateAnchorPath: noop,
+      read: { reader: "eric", expandedIds: new Set<string>(), onSetExpanded: () => {}, onSetNoteRead: () => {} },
     });
     const index = { ...indexStoryFiles([]), notes: [note] };
     const inbox = createElement(NotesInbox, {
       index, resolutions: new Map(), onNavigateEntity: noop, onReplyNote: noop,
       onSetNoteStatus: noop, onUpdateAnchorPath: noop,
+      read: { reader: "eric", expandedIds: new Set<string>(), onSetExpanded: () => {}, onSetNoteRead: () => {} }, onMarkNotesRead: noop,
     });
     const suggestion = createElement(SuggestionCard, {
       note, quote: "Old", isStale: false, onAccept: noop, onReject: noop,
