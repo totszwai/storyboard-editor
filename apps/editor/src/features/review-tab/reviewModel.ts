@@ -3,6 +3,8 @@ import type { EntityDiffSummary } from "@storyboard-editor/changes";
 export interface ReviewItem {
   key: string;
   entityId: string;
+  /** Review cursor key of the item's file; unique even when entity ids repeat. */
+  reviewKey: string;
   field: string;
   kind: "field" | "prose" | "none";
   fieldIndex?: number;
@@ -20,19 +22,21 @@ export interface ReviewGroup {
 export function buildReviewGroups(diffs: EntityDiffSummary[]): ReviewGroup[] {
   return diffs.map((diff) => {
     const entityId = diff.entity.id;
+    const reviewKey = diff.entity.reviewKey ?? entityId;
     const groupKey = diff.entity.path;
     const items: ReviewItem[] = diff.fieldDeltas.map((delta, fieldIndex) => ({
       key: `${groupKey}::field:${delta.fieldPath}`,
       entityId,
+      reviewKey,
       field: delta.fieldPath,
       kind: "field",
       fieldIndex,
     }));
     if (diff.bodyChanged) {
-      items.push({ key: `${groupKey}::body`, entityId, field: "body", kind: "prose" });
+      items.push({ key: `${groupKey}::body`, entityId, reviewKey, field: "body", kind: "prose" });
     }
     if (items.length === 0) {
-      items.push({ key: `${groupKey}::none`, entityId, field: "revision", kind: "none" });
+      items.push({ key: `${groupKey}::none`, entityId, reviewKey, field: "revision", kind: "none" });
     }
     const updatedBy = diff.entity.data.updated_by;
     return { diff, groupKey, author: typeof updatedBy === "string" ? updatedBy : "", items };
@@ -69,12 +73,12 @@ export function stepReviewIndex(index: number, count: number, step: 1 | -1): num
  * Picks the item to select after the current entity is marked reviewed: the first item
  * after it, otherwise the nearest item before it, otherwise null.
  */
-export function nextItemAfterEntity(items: ReviewItem[], currentIndex: number, entityId: string): string | null {
+export function nextItemAfterEntity(items: ReviewItem[], currentIndex: number, reviewKey: string): string | null {
   for (let index = currentIndex + 1; index < items.length; index++) {
-    if (items[index].entityId !== entityId) return items[index].key;
+    if (items[index].reviewKey !== reviewKey) return items[index].key;
   }
   for (let index = Math.min(currentIndex, items.length - 1); index >= 0; index--) {
-    if (items[index].entityId !== entityId) return items[index].key;
+    if (items[index].reviewKey !== reviewKey) return items[index].key;
   }
   return null;
 }

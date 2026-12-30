@@ -68,6 +68,8 @@ export interface ReviewEntitySnapshot {
   data: Record<string, unknown>;
   body: string;
   legacyLastReviewedRevision?: number;
+  /** reviews.json key; differs from id for series-scoped files that reuse the series id. */
+  reviewKey?: string;
 }
 
 export interface UnreviewedEntity {

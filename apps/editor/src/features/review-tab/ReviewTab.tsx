@@ -44,6 +44,10 @@ function Segments({ segments }: { segments: WordSegment[] }) {
   );
 }
 
+function reviewKeyOf(entity: EntityDiffSummary["entity"]): string {
+  return entity.reviewKey ?? entity.id;
+}
+
 export function ReviewTab({
   participants,
   activeParticipantId,
@@ -64,7 +68,7 @@ export function ReviewTab({
 
   const selectedIndex = resolveSelectedIndex(items, selectedKey, fallbackIndexRef.current);
   const selectedItem = items[selectedIndex] ?? null;
-  const selectedGroup = selectedItem ? groups.find((group) => group.diff.entity.id === selectedItem.entityId) : undefined;
+  const selectedGroup = selectedItem ? groups.find((group) => (group.diff.entity.reviewKey ?? group.diff.entity.id) === selectedItem.reviewKey) : undefined;
   fallbackIndexRef.current = selectedIndex;
 
   const participantName =
@@ -86,10 +90,10 @@ export function ReviewTab({
 
   async function markCurrentAndAdvance() {
     if (!selectedItem || !canWriteRepo) return;
-    const nextKey = nextItemAfterEntity(items, selectedIndex, selectedItem.entityId);
+    const nextKey = nextItemAfterEntity(items, selectedIndex, selectedItem.reviewKey);
     setSelectedKey(nextKey);
     fallbackIndexRef.current = Math.max(0, selectedIndex);
-    await markEntities([selectedItem.entityId]);
+    await markEntities([selectedItem.reviewKey]);
   }
 
   // Latest handlers for the window listener, which is registered once.
@@ -122,7 +126,9 @@ export function ReviewTab({
     });
   }
 
-  const checkedIds = diffs.map((diff) => diff.entity.id).filter((id) => checkedEntityIds.has(id));
+  const checkedIds = diffs
+    .map((diff) => diff.entity.reviewKey ?? diff.entity.id)
+    .filter((key) => checkedEntityIds.has(key));
 
   return (
     <div className="review-tab">
@@ -160,7 +166,7 @@ export function ReviewTab({
               type="button"
               className="btn btn-xs"
               disabled={!canWriteRepo || diffs.length === 0}
-              onClick={() => markEntities(diffs.map((diff) => diff.entity.id))}
+              onClick={() => markEntities(diffs.map((diff) => diff.entity.reviewKey ?? diff.entity.id))}
             >
               Mark all reviewed
             </button>
@@ -202,8 +208,8 @@ export function ReviewTab({
                         <input
                           type="checkbox"
                           aria-label={`Select ${entity.id}`}
-                          checked={checkedEntityIds.has(entity.id)}
-                          onChange={() => toggleChecked(entity.id)}
+                          checked={checkedEntityIds.has(reviewKeyOf(entity))}
+                          onChange={() => toggleChecked(reviewKeyOf(entity))}
                           onClick={(event) => event.stopPropagation()}
                         />
                       <code className="review-item-field">{item.field}</code>

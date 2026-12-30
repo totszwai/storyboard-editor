@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  assignReviewKeys,
   buildChangeSetFromDiffs,
   buildWebhookHeaders,
   postChangeSetToParticipant,
@@ -241,6 +242,51 @@ describe("Phase 3: reviews, diffs, change-sets, HMAC, and pending ops", () => {
     );
     expect(captured[1].headers.Authorization).toBeUndefined();
     expect(httpRes.sentHeaders).toEqual([CHANGE_SET_SIGNATURE_HEADER, "X-Hub-Signature-256"]);
+  });
+
+  it("tracks files that share an id (series and art manifest) with separate review cursors", () => {
+    const make = (kind: string, path: string, revision: number): ReviewEntitySnapshot => ({
+      id: "series:vesper",
+      kind,
+      title: kind,
+      path,
+      revision,
+      data: {},
+      body: "",
+    });
+    const entities = [
+      make("art-manifest", "art/manifest.json", 6),
+      make("series", "outline/series-arc.md", 2),
+      make("audio-bible", "bible/audio-bible.md", 3),
+      { ...make("scene", "scene.md", 1), id: "scene:valve-room" },
+    ];
+    assignReviewKeys(entities);
+    expect(entities.map((entity) => entity.reviewKey)).toEqual([
+      "diff:art-manifest-vesper",
+      "series:vesper",
+      "diff:audio-bible-vesper",
+      "scene:valve-room",
+    ]);
+
+    // Existing data: fable reviewed the series at rev 2, which must not hide the art manifest.
+    let reviews = parseReviewsMap({
+      fable: { "series:vesper": { last_reviewed_revision: 2, last_reviewed_at: "2026-12-30T21:09:26.774Z" } },
+    });
+    expect(findUnreviewedEntities(entities, reviews, "fable").map((item) => item.entity.path)).toEqual([
+      "art/manifest.json",
+      "bible/audio-bible.md",
+      "scene.md",
+    ]);
+
+    const artManifest = entities[0];
+    reviews = markEntitiesReviewed(reviews, "fable", [artManifest], "2026-12-30T22:00:00.000Z");
+    expect(validateReviewsMap(reviews)).toEqual([]);
+    expect(reviews.fable["series:vesper"].last_reviewed_revision).toBe(2);
+    expect(reviews.fable["diff:art-manifest-vesper"].last_reviewed_revision).toBe(6);
+    expect(findUnreviewedEntities(entities, reviews, "fable").map((item) => item.entity.path)).toEqual([
+      "bible/audio-bible.md",
+      "scene.md",
+    ]);
   });
 
   it("advances per-participant cursors in reviews.json and validates against reviews.schema.json", () => {

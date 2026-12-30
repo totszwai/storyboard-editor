@@ -45,15 +45,16 @@ export function captureEntitySnapshots(
 
   for (const entity of entities) {
     if (!entity.id) continue;
+    const storeKey = snapshotKey(entity);
     const revKey = String(entity.revision);
-    const byRev = store[entity.id] ?? {};
+    const byRev = store[storeKey] ?? {};
     if (!byRev[revKey]) {
       byRev[revKey] = {
         revision: entity.revision,
         data: entity.data,
         body: entity.body,
       };
-      store[entity.id] = byRev;
+      store[storeKey] = byRev;
       changed = true;
     }
   }
@@ -61,14 +62,19 @@ export function captureEntitySnapshots(
   if (changed) writeStore(repoSlug, store);
 }
 
+/** Snapshots are stored per review key, so files sharing an id never read each other's baseline. */
+function snapshotKey(entity: Pick<ReviewEntitySnapshot, "id" | "reviewKey">): string {
+  return entity.reviewKey ?? entity.id;
+}
+
 export function getSnapshotBaseline(
   repoSlug: string,
-  entityId: string,
+  entity: Pick<ReviewEntitySnapshot, "id" | "reviewKey">,
   targetRevision: number,
 ): EntityBaseline | undefined {
-  if (!repoSlug || !entityId || targetRevision <= 0) return undefined;
+  if (!repoSlug || !entity.id || targetRevision <= 0) return undefined;
   const store = readStore(repoSlug);
-  const byRev = store[entityId];
+  const byRev = store[snapshotKey(entity)];
   if (!byRev) return undefined;
 
   const exact = byRev[String(targetRevision)];
