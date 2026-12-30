@@ -10,6 +10,7 @@ When a user clicks **Notify Update** in Storyboard Editor, the app builds a `cha
   - `Content-Type: application/json`
   - `X-Story-Editor-Event: change-set`
   - `X-Story-Editor-Signature: sha256=<64-char-lowercase-hex>`
+  - `X-Hub-Signature-256: sha256=<64-char-lowercase-hex>` (identical value; receivers can use either header)
 
 ## 2. HMAC-SHA256 Signature Verification
 

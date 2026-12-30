@@ -49,10 +49,12 @@ export async function buildWebhookHeaders(
   secret: string,
 ): Promise<Record<string, string>> {
   const hex = await computeHmacSha256Hex(secret, rawBody);
+  const signature = formatSignatureHeader(hex);
   return {
     "Content-Type": "application/json",
     [CHANGE_SET_EVENT_HEADER]: CHANGE_SET_EVENT_VALUE,
-    [CHANGE_SET_SIGNATURE_HEADER]: formatSignatureHeader(hex),
+    [CHANGE_SET_SIGNATURE_HEADER]: signature,
+    "X-Hub-Signature-256": signature,
   };
 }
 
