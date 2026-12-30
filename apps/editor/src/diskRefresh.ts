@@ -74,9 +74,15 @@ export function mergeDiskChanges(input: DiskRefreshInput): DiskRefreshResult {
     }
 
     const diskContent = input.diskContents.get(path);
-    const stampChanged = !sameStamp(diskStamp, baseStamp);
     if (diskContent === undefined) {
       // Not re-read: either unchanged, or changed but unreadable this round.
+      // An unchanged file whose clean in-memory copy drifted from the saved disk version
+      // (for example undo restoring a snapshot from before an external change) goes back to it.
+      const savedFile = saved.get(path);
+      if (inMemory && savedFile && !dirty.has(path) && inMemory.content !== savedFile.content) {
+        files.set(path, { path: inMemory.path, content: savedFile.content });
+        applied.push(path);
+      }
       continue;
     }
 
@@ -87,8 +93,8 @@ export function mergeDiskChanges(input: DiskRefreshInput): DiskRefreshResult {
       continue;
     }
 
-    // A touched file whose content still matches what was loaded is not an external change.
-    if (inMemory && saved.get(path)?.content === diskContent) {
+    // A dirty file whose disk content still matches what was loaded has no external change.
+    if (inMemory && dirty.has(path) && saved.get(path)?.content === diskContent) {
       baseline.set(path, diskStamp);
       conflicts.delete(path);
       continue;
@@ -105,6 +111,15 @@ export function mergeDiskChanges(input: DiskRefreshInput): DiskRefreshResult {
     baseline.set(path, diskStamp);
     conflicts.delete(path);
     applied.push(path);
+  }
+
+  // A clean file that is neither on disk nor in the baseline was deleted earlier and came back
+  // through undo; drop it again so the structure matches disk.
+  for (const path of Array.from(files.keys())) {
+    if (input.diskStamps.has(path) || baseline.has(path) || dirty.has(path)) continue;
+    files.delete(path);
+    saved.delete(path);
+    removed.push(path);
   }
 
   for (const path of Array.from(conflicts)) {
