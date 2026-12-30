@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { EntityDiffSummary, ParticipantConfig } from "@storyboard-editor/changes";
+import type { EntityDiffSummary } from "@storyboard-editor/changes";
 import {
   buildReviewGroups,
   flattenReviewItems,
@@ -12,14 +12,12 @@ import { buildSideBySideRows, buildUnifiedLines, type WordSegment } from "./word
 import "./reviewTab.css";
 
 export interface ReviewTabProps {
-  participants: ParticipantConfig[];
-  activeParticipantId: string;
-  onChangeActiveParticipant: (id: string) => void;
+  reviewerId: string;
   diffs: EntityDiffSummary[];
   loadingDiffs: boolean;
   canWriteRepo: boolean;
   onSelectEntityId: (entityId: string) => void;
-  onMarkReviewed: (participantId: string, entityIds: string[]) => Promise<void>;
+  onMarkReviewed: (entityIds: string[]) => Promise<void>;
 }
 
 function formatVal(value: unknown): string {
@@ -49,9 +47,7 @@ function reviewKeyOf(entity: EntityDiffSummary["entity"]): string {
 }
 
 export function ReviewTab({
-  participants,
-  activeParticipantId,
-  onChangeActiveParticipant,
+  reviewerId,
   diffs,
   loadingDiffs,
   canWriteRepo,
@@ -71,8 +67,6 @@ export function ReviewTab({
   const selectedGroup = selectedItem ? groups.find((group) => (group.diff.entity.reviewKey ?? group.diff.entity.id) === selectedItem.reviewKey) : undefined;
   fallbackIndexRef.current = selectedIndex;
 
-  const participantName =
-    participants.find((participant) => participant.id === activeParticipantId)?.name ?? activeParticipantId;
 
   useEffect(() => {
     selectedRowRef.current?.scrollIntoView({ block: "nearest" });
@@ -80,7 +74,7 @@ export function ReviewTab({
 
   async function markEntities(entityIds: string[]) {
     if (!canWriteRepo || entityIds.length === 0) return;
-    await onMarkReviewed(activeParticipantId, entityIds);
+    await onMarkReviewed(entityIds);
     setCheckedEntityIds((prev) => {
       const next = new Set(prev);
       for (const id of entityIds) next.delete(id);
@@ -134,25 +128,9 @@ export function ReviewTab({
     <div className="review-tab">
       <div className="review-list">
         <div className="review-list-header">
-          <label className="review-participant">
-            <span>Unreviewed for</span>
-            <select
-              className="field-input field-input-xs"
-              value={activeParticipantId}
-              onChange={(event) => {
-                onChangeActiveParticipant(event.target.value);
-                setCheckedEntityIds(new Set());
-                setSelectedKey(null);
-              }}
-            >
-              {participants.map((participant) => (
-                <option key={participant.id} value={participant.id}>
-                  {participant.name}
-                </option>
-              ))}
-            </select>
-            <span>({diffs.length})</span>
-          </label>
+          <div className="review-participant">
+            <span>Changes by others to review ({diffs.length})</span>
+          </div>
           <div className="review-list-actions">
             <button
               type="button"
@@ -177,7 +155,7 @@ export function ReviewTab({
         <div className="review-groups">
           {loadingDiffs && <div className="changes-empty">Computing diffs from history…</div>}
           {!loadingDiffs && diffs.length === 0 && (
-            <div className="changes-empty">All entities are reviewed for {participantName}.</div>
+            <div className="changes-empty">Nothing from others to review for {reviewerId}.</div>
           )}
           {groups.map((group) => {
             const entity = group.diff.entity;

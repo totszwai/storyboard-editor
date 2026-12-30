@@ -8,6 +8,8 @@ interface PersistedDeliveriesFile {
   version: 1;
   updated_at: string;
   deliveries: ChangeSetDeliveriesMap;
+  /** Ids of deleted change-sets, so their sequence numbers are never handed out again. */
+  deleted_ids?: string[];
 }
 
 function isDeliveryResult(value: unknown): value is WebhookDeliveryResult {
@@ -41,14 +43,28 @@ export function parseChangeSetDeliveries(raw: string): ChangeSetDeliveriesMap {
   }
 }
 
+export function parseDeletedChangeSetIds(raw: string): string[] {
+  if (!raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistedDeliveriesFile>;
+    return Array.isArray(parsed.deleted_ids)
+      ? parsed.deleted_ids.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export function serializeChangeSetDeliveries(
   deliveries: ChangeSetDeliveriesMap,
   updatedAt?: string,
+  deletedIds: string[] = [],
 ): string {
   const doc: PersistedDeliveriesFile = {
     version: 1,
     updated_at: updatedAt ?? new Date().toISOString(),
     deliveries,
+    ...(deletedIds.length > 0 ? { deleted_ids: Array.from(new Set(deletedIds)).sort() } : {}),
   };
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
@@ -80,6 +96,9 @@ export function recordChangeSetDeliveries(
   };
 }
 
+/** Delivery error recorded when a recipient had no changes by others to receive. */
+export const NOTHING_TO_SEND = "nothing new from others";
+
 /** Returns target participant IDs on a change-set that have not yet received a 2xx ("sent") delivery. */
 export function getUndeliveredParticipantIds(entry: ChangeSetLogEntry): string[] {
   const targets =
@@ -88,8 +107,19 @@ export function getUndeliveredParticipantIds(entry: ChangeSetLogEntry): string[]
       : ["fable"];
   const sentIds = new Set(
     (entry.deliveries ?? [])
-      .filter((delivery) => delivery.status === "sent")
+      .filter((delivery) => delivery.status === "sent" || delivery.error === NOTHING_TO_SEND)
       .map((delivery) => delivery.participantId),
   );
   return targets.filter((id) => !sentIds.has(id));
+}
+
+/** Removes a deleted change-set's delivery record and remembers its id. */
+export function forgetChangeSetDeliveries(
+  map: ChangeSetDeliveriesMap,
+  deletedIds: string[],
+  changeSetId: string,
+): { deliveries: ChangeSetDeliveriesMap; deletedIds: string[] } {
+  const deliveries = { ...map };
+  delete deliveries[changeSetId];
+  return { deliveries, deletedIds: Array.from(new Set([...deletedIds, changeSetId])) };
 }

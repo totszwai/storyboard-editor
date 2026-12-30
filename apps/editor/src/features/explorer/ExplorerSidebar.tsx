@@ -137,8 +137,8 @@ function EntityRow({
           {isUnreviewed && (
             <span
               className="indicator-dot"
-              title={`Changed since ${participantLabel} last reviewed`}
-              aria-label={`Changed since ${participantLabel} last reviewed`}
+              title={`Changed by others since you last reviewed`}
+              aria-label={`Changed by others since you last reviewed`}
             />
           )}
           {noteCount > 0 && (
@@ -713,7 +713,7 @@ export function ExplorerSidebar({
         <div className="legend-popover" role="note" aria-label="Badge Legend">
           <div className="legend-row">
             <span className="indicator-dot" />
-            <span>Changed since {activeParticipantName ?? "participant"} last reviewed</span>
+            <span>Changed by others since you last reviewed</span>
           </div>
           <div className="legend-row">
             <span className="indicator-note">✎2</span>

@@ -82,3 +82,25 @@ export async function writeFilesToFolder(
     "This folder was opened in read-only fallback mode. Open with Chrome/Edge directory picker or the desktop app to save.",
   );
 }
+
+/** Deletes one file from the opened folder. */
+export async function deleteFileFromFolder(handle: FolderHandle, relPath: string): Promise<void> {
+  const segments = relPath.replace(/\\/g, "/").split("/").filter(Boolean);
+  if (handle.mode === "tauri") {
+    const { exists, remove } = await import("@tauri-apps/plugin-fs");
+    const target = `${handle.rootPath.replace(/[\\/]+$/, "")}/${segments.join("/")}`;
+    if (await exists(target)) await remove(target);
+    return;
+  }
+  if (handle.mode === "browser") {
+    let dir = handle.dirHandle;
+    for (const segment of segments.slice(0, -1)) {
+      if (!dir.getDirectoryHandle) throw new Error("Browser directory handle does not support deleting");
+      dir = await dir.getDirectoryHandle(segment);
+    }
+    if (!dir.removeEntry) throw new Error("This browser cannot delete files; use the desktop app.");
+    await dir.removeEntry(segments[segments.length - 1]);
+    return;
+  }
+  throw new Error("This folder was opened in read-only fallback mode.");
+}

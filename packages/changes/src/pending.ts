@@ -148,3 +148,12 @@ export function mergePendingChanges(
 }
 
 export const mergePendingMoves = mergePendingChanges;
+
+/** Drops items written by the recipient, so a notify never sends someone their own changes. */
+export function excludeAuthorItems(state: PendingChangesState, authorId: string): PendingChangesState {
+  const author = authorId.trim().toLowerCase();
+  return {
+    items: state.items.filter((item) => item.author.trim().toLowerCase() !== author),
+    reviewFlags: [...state.reviewFlags],
+  };
+}

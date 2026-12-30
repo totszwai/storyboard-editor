@@ -6,26 +6,61 @@ function normalizeGitPath(relPath: string): string {
   return relPath.replace(/\\/g, "/").replace(/^\/+/, "");
 }
 
-export async function isGitRepoAvailable(rootPath: string): Promise<boolean> {
-  if (!isTauriRuntime() || !rootPath) return false;
+export interface GitRepoCheck {
+  ok: boolean;
+  /** Short reason git is unavailable, empty when ok. */
+  reason: string;
+}
+
+/**
+ * Repos on network shares (e.g. a NAS share owned by another user) trip git's "dubious ownership"
+ * check. Trust only the opened folder, for this one git process.
+ */
+export function gitSafeDirectoryEnv(rootPath: string): Record<string, string> {
+  const forward = rootPath.replace(/\\/g, "/");
+  // "*" covers git's normalized forms of the path (UNC shares, symlinks).
+  const paths = Array.from(new Set([rootPath, forward, "*"]));
+  const env: Record<string, string> = { GIT_CONFIG_COUNT: String(paths.length) };
+  paths.forEach((path, index) => {
+    env[`GIT_CONFIG_KEY_${index}`] = "safe.directory";
+    env[`GIT_CONFIG_VALUE_${index}`] = path;
+  });
+  return env;
+}
+
+export function gitSpawnOptions(rootPath: string): { cwd: string; env: Record<string, string> } {
+  return { cwd: rootPath, env: gitSafeDirectoryEnv(rootPath) };
+}
+
+function compactGitError(stderr: string, code: number | null): string {
+  const line = stderr
+    .split(/\r?\n/)
+    .map((text) => text.trim())
+    .find((text) => text && !text.startsWith("hint:"));
+  return (line ?? `git exited with code ${code ?? "unknown"}`).slice(0, 200);
+}
+
+export async function checkGitRepo(rootPath: string): Promise<GitRepoCheck> {
+  if (!isTauriRuntime() || !rootPath) return { ok: false, reason: "Git is only available in the desktop app." };
   try {
     const { Command } = await import("@tauri-apps/plugin-shell");
-    const result = await Command.create("git-status", ["status", "--porcelain"], {
-      cwd: rootPath,
-    }).execute();
-    return result.code === 0;
-  } catch {
-    return false;
+    const result = await Command.create("git-status", ["status", "--porcelain"], gitSpawnOptions(rootPath)).execute();
+    if (result.code === 0) return { ok: true, reason: "" };
+    return { ok: false, reason: compactGitError(result.stderr, result.code) };
+  } catch (err) {
+    return { ok: false, reason: (err instanceof Error ? err.message : String(err)).slice(0, 200) };
   }
+}
+
+export async function isGitRepoAvailable(rootPath: string): Promise<boolean> {
+  return (await checkGitRepo(rootPath)).ok;
 }
 
 export async function getGitChangedPaths(rootPath: string): Promise<string[]> {
   if (!isTauriRuntime() || !rootPath) return [];
   try {
     const { Command } = await import("@tauri-apps/plugin-shell");
-    const result = await Command.create("git-status", ["status", "--porcelain"], {
-      cwd: rootPath,
-    }).execute();
+    const result = await Command.create("git-status", ["status", "--porcelain"], gitSpawnOptions(rootPath)).execute();
     if (result.code !== 0) return [];
     const paths: string[] = [];
     for (const line of result.stdout.split(/\r?\n/)) {
@@ -85,7 +120,7 @@ export async function getEntityBaselineFromGit(
     const logRes = await Command.create(
       "git-log",
       ["log", "--format=%H", "-n", "50", "--", normalized],
-      { cwd: rootPath },
+      gitSpawnOptions(rootPath),
     ).execute();
 
     if (logRes.code !== 0) return undefined;
@@ -97,9 +132,7 @@ export async function getEntityBaselineFromGit(
     let bestFallback: EntityBaseline | undefined;
 
     for (const sha of commits) {
-      const showRes = await Command.create("git-show", ["show", `${sha}:${normalized}`], {
-        cwd: rootPath,
-      }).execute();
+      const showRes = await Command.create("git-show", ["show", `${sha}:${normalized}`], gitSpawnOptions(rootPath)).execute();
       if (showRes.code !== 0) continue;
 
       const parsed = parseEntityContent(normalized, showRes.stdout);
@@ -164,9 +197,7 @@ export async function commitStoryRepoChanges(
     toStage.add(".notes");
 
     for (const path of toStage) {
-      const addRes = await Command.create("git-add", ["add", "--", path], {
-        cwd: rootPath,
-      }).execute();
+      const addRes = await Command.create("git-add", ["add", "--", path], gitSpawnOptions(rootPath)).execute();
       // Ignore pathspec miss for .story-editor or .notes if folder does not exist yet
       if (addRes.code !== 0 && path !== ".story-editor" && path !== ".notes") {
         return {
@@ -176,9 +207,7 @@ export async function commitStoryRepoChanges(
       }
     }
 
-    const commitRes = await Command.create("git-commit", ["commit", "-m", trimmedMessage], {
-      cwd: rootPath,
-    }).execute();
+    const commitRes = await Command.create("git-commit", ["commit", "-m", trimmedMessage], gitSpawnOptions(rootPath)).execute();
 
     const combined = [commitRes.stdout.trim(), commitRes.stderr.trim()].filter(Boolean).join("\n");
     return {

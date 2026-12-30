@@ -178,3 +178,16 @@ export async function postChangeSetToParticipants(
     participants.map((participant) => postChangeSetToParticipant(payload, participant, options)),
   );
 }
+
+/**
+ * Next change-set id for a notify. The sequence continues past every id already used today,
+ * including deleted change-sets whose ids are remembered, so a deleted id is never reused and
+ * cannot inherit an old delivery record.
+ */
+export function nextUnusedChangeSetId(
+  existingIds: string[],
+  reservedIds: string[] = [],
+  date: Date = new Date(),
+): string {
+  return nextChangeSetId([...existingIds, ...reservedIds], date);
+}

@@ -1,6 +1,6 @@
 export interface EditorTabItem {
   id: string;
-  kind: "entity" | "board" | "markdown" | "review";
+  kind: "entity" | "board" | "markdown" | "review" | "changesets";
   entityKey?: string;
   filePath?: string;
   title: string;
