@@ -32,8 +32,7 @@ describe("art manifest model", () => {
       entityKey: "char:mira-vance",
       entityRef: "char:mira-vance",
       assetType: "concept",
-      fileName: "Mira Concept.png",
-      path: "Mira Concept.png",
+            path: "assets/characters/mira-vance/concept.png",
       sha256: sha,
       author: "eric",
     });
@@ -43,16 +42,16 @@ describe("art manifest model", () => {
     expect(manifest.style_bible_path).toBe("art/style-bible.md");
     expect(manifest.assets).toEqual([
       {
-        asset_id: "asset:mira-concept",
+        asset_id: "asset:mira-vance-concept",
         entity_ref: "char:mira-vance",
         asset_type: "concept",
-        path: "Mira Concept.png",
+        path: "assets/characters/mira-vance/concept.png",
         sha256: sha,
         status: "wip",
       },
     ]);
     const mira = indexStoryFiles(added.files).entitiesByKey.get("char:mira-vance")!;
-    expect(mira.data.asset_refs).toEqual([{ asset_id: "asset:mira-concept", path: "Mira Concept.png", sha256: sha }]);
+    expect(mira.data.asset_refs).toEqual([{ asset_id: "asset:mira-vance-concept", path: "assets/characters/mira-vance/concept.png", sha256: sha }]);
     expect(mira.body.trim()).toBe("Mira body.");
     expect(added.dirtyPaths.sort()).toEqual(["art/manifest.json", "bible/characters/mira-vance.md"]);
     expect(added.pending.items.length).toBeGreaterThanOrEqual(2);
@@ -61,28 +60,27 @@ describe("art manifest model", () => {
       entityKey: "char:mira-vance",
       entityRef: "char:mira-vance@gown",
       assetType: "turnaround",
-      fileName: "Mira Concept.png",
-      path: "Mira Concept-2.png",
+            path: "assets/characters/mira-vance/variant-gown.png",
       sha256: sha,
       fieldPath: ["visual_anchor", "variants", 0, "asset_ref"],
       author: "eric",
     });
-    expect(second.assetId).toBe("asset:mira-concept-2");
+    expect(second.assetId).toBe("asset:mira-vance-variant-gown");
     const variants = (dataOf(second.files, "bible/characters/mira-vance.md").visual_anchor as { variants: { asset_ref: unknown }[] }).variants;
-    expect(variants[0].asset_ref).toEqual({ asset_id: "asset:mira-concept-2", path: "Mira Concept-2.png", sha256: sha });
+    expect(variants[0].asset_ref).toEqual({ asset_id: "asset:mira-vance-variant-gown", path: "assets/characters/mira-vance/variant-gown.png", sha256: sha });
     expect(listManifestAssets(indexStoryFiles(second.files))[1].entity_ref).toBe("char:mira-vance@gown");
     expect(collectGalleryImages(indexStoryFiles(second.files).entitiesByKey.get("char:mira-vance")!, indexStoryFiles(second.files))).toHaveLength(2);
 
     const linked = linkExistingArtAsset(second.files, new Set(second.dirtyPaths), second.pending, {
       entityKey: "char:orin",
       fieldPath: ["expression_and_voice", "expression_sheet_ref"],
-      assetId: "asset:mira-concept",
+      assetId: "asset:mira-vance-concept",
       author: "eric",
     });
     expect(linked.error).toBeUndefined();
     expect((dataOf(linked.files, "bible/characters/orin.md").expression_and_voice as Record<string, unknown>).expression_sheet_ref).toEqual({
-      asset_id: "asset:mira-concept",
-      path: "Mira Concept.png",
+      asset_id: "asset:mira-vance-concept",
+      path: "assets/characters/mira-vance/concept.png",
       sha256: sha,
     });
   });
@@ -92,8 +90,7 @@ describe("art manifest model", () => {
       entityKey: "char:mira-vance",
       entityRef: "char:mira-vance",
       assetType: "concept",
-      fileName: "mira.png",
-      path: "mira.png",
+            path: "assets/characters/mira-vance/concept.png",
       sha256: sha,
       author: "eric",
     });
@@ -101,35 +98,34 @@ describe("art manifest model", () => {
       entityKey: "char:orin",
       entityRef: "char:orin",
       assetType: "concept",
-      fileName: "orin.png",
-      path: "orin.png",
+            path: "assets/characters/orin/concept.png",
       sha256: sha,
       author: "eric",
     });
     const shared = linkExistingArtAsset(state.files, new Set(state.dirtyPaths), state.pending, {
       entityKey: "char:mira-vance",
       fieldPath: ["visual_anchor", "variants", 0, "asset_ref"],
-      assetId: "asset:orin",
+      assetId: "asset:orin-concept",
       author: "eric",
     });
     expect(shared.error).toBeUndefined();
 
     const removedShared = removeArtImage(shared.files, new Set(shared.dirtyPaths), shared.pending, {
       entityKey: "char:mira-vance",
-      assetId: "asset:orin",
+      assetId: "asset:orin-concept",
       author: "eric",
     });
     expect(listManifestAssets(indexStoryFiles(removedShared.files)).map((a) => a.asset_id)).toEqual([
-      "asset:mira",
-      "asset:orin",
+      "asset:mira-vance-concept",
+      "asset:orin-concept",
     ]);
 
     const removedOwn = removeArtImage(removedShared.files, new Set(removedShared.dirtyPaths), removedShared.pending, {
       entityKey: "char:mira-vance",
-      assetId: "asset:mira",
+      assetId: "asset:mira-vance-concept",
       author: "eric",
     });
-    expect(listManifestAssets(indexStoryFiles(removedOwn.files)).map((a) => a.asset_id)).toEqual(["asset:orin"]);
+    expect(listManifestAssets(indexStoryFiles(removedOwn.files)).map((a) => a.asset_id)).toEqual(["asset:orin-concept"]);
     expect(dataOf(removedOwn.files, "bible/characters/mira-vance.md").asset_refs).toEqual([]);
   });
 });

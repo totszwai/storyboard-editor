@@ -1,6 +1,7 @@
 import { parseEntityId, type IdPrefix } from "@storyboard-editor/schema";
 import type { VirtualFile } from "./types.js";
 import { updateMarkdownFrontmatter } from "./writer.js";
+import { bibleSheetPath } from "./entityFolders.js";
 
 export type CreatableStubPrefix = "char" | "loc" | "faction" | "mech" | "prop";
 
@@ -80,7 +81,7 @@ export function buildStubSheet(
 
   switch (parsed.prefix) {
     case "char":
-      path = `bible/characters/${parsed.slug}.md`;
+      path = bibleSheetPath("char", parsed.slug)!;
       baseData = {
         id: parsed.baseId,
         name: displayName,
@@ -102,7 +103,7 @@ export function buildStubSheet(
       };
       break;
     case "loc":
-      path = `bible/locations/${parsed.slug}.md`;
+      path = bibleSheetPath("loc", parsed.slug)!;
       baseData = {
         id: parsed.baseId,
         name: displayName,
@@ -116,7 +117,7 @@ export function buildStubSheet(
       };
       break;
     case "faction":
-      path = `bible/factions/${parsed.slug}.md`;
+      path = bibleSheetPath("faction", parsed.slug)!;
       baseData = {
         id: parsed.baseId,
         name: displayName,
@@ -127,7 +128,7 @@ export function buildStubSheet(
       break;
     case "mech":
     case "prop":
-      path = `bible/tech-and-props/${parsed.slug}.md`;
+      path = bibleSheetPath(parsed.prefix, parsed.slug)!;
       baseData = {
         id: parsed.baseId,
         kind: parsed.prefix === "mech" ? "mech" : "prop",

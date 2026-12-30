@@ -1,6 +1,7 @@
 import {
   applyEntityEdit,
   indexStoryFiles,
+  entityAssetsFolder,
   type StoryEntity,
   type StoryIndex,
   type VirtualFile,
@@ -10,7 +11,8 @@ import {
   recordEntityEdit,
   type PendingChangesState,
 } from "@storyboard-editor/changes";
-import { slugifyName } from "../create-entry/createEntryModel.js";
+import { parseEntityId } from "@storyboard-editor/schema";
+import { fileNameOf } from "../assets/assetPaths.js";
 
 export const ART_MANIFEST_PATH = "art/manifest.json";
 export const DEFAULT_STYLE_BIBLE_PATH = "art/style-bible.md";
@@ -45,6 +47,20 @@ export interface GalleryImage {
   path: string;
   label: string;
   asset_type?: string;
+  /** An image found in the entity's asset folder that no manifest entry or ref links yet. */
+  unlinked?: boolean;
+}
+
+function comparableAssetPath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/^\.?\/+/, "").toLowerCase();
+}
+
+/** Folder images that none of the linked gallery images point at, shown without writing anything. */
+export function unlinkedFolderImages(folderPaths: string[], linked: GalleryImage[]): GalleryImage[] {
+  const linkedPaths = new Set(linked.map((image) => comparableAssetPath(image.path)));
+  return folderPaths
+    .filter((path) => !linkedPaths.has(comparableAssetPath(path)))
+    .map((path) => ({ asset_id: path, path, label: fileNameOf(path) + " (not linked)", unlinked: true }));
 }
 
 export function isAssetRef(value: unknown): value is AssetRef {
@@ -77,9 +93,24 @@ function findSeriesId(index: StoryIndex): string | null {
   return null;
 }
 
-export function uniqueAssetId(fileName: string, taken: Set<string>): string {
+/** "turnaround" -> "turnaround", "expression-sheet" -> "expressions", any variant image -> "variant-<variant>". */
+export function conventionalAssetBaseName(assetType: string, variant?: string): string {
+  if (variant) return "variant-" + variant;
+  return assetType === "expression-sheet" ? "expressions" : assetType;
+}
+
+/** Repo-relative asset folder of the entity an image belongs to, or null for kinds without one. */
+export function assetFolderForRef(entityRef: string): string | null {
+  const parsed = parseEntityId(entityRef);
+  return parsed ? entityAssetsFolder(parsed.prefix, parsed.slug) : null;
+}
+
+/** asset:<entity slug>-<file stem>, e.g. asset:kaelen-hagen-turnaround, with -2, -3 when taken. */
+export function uniqueAssetId(entitySlug: string, storedPath: string, taken: Set<string>): string {
+  const fileName = fileNameOf(storedPath);
   const dot = fileName.lastIndexOf(".");
-  const base = slugifyName(dot > 0 ? fileName.slice(0, dot) : fileName) || "image";
+  const stem = (dot > 0 ? fileName.slice(0, dot) : fileName).toLowerCase();
+  const base = entitySlug && !stem.startsWith(entitySlug + "-") && stem !== entitySlug ? entitySlug + "-" + stem : stem;
   let candidate = "asset:" + base;
   for (let suffix = 2; taken.has(candidate); suffix++) candidate = "asset:" + base + "-" + suffix;
   return candidate;
@@ -258,7 +289,7 @@ export interface AddArtImageParams {
   /** Entity or variant the image belongs to, e.g. char:mira-vance@rain-cloak. */
   entityRef: string;
   assetType: string;
-  fileName: string;
+  /** Repo-relative path of the stored image. */
   path: string;
   sha256: string;
   /** Field path of a single AssetRef to fill (e.g. ["visual_anchor","variants",0,"asset_ref"]); omit to append to asset_refs. */
@@ -290,7 +321,7 @@ export function addArtImage(
   if (!entity) return { files, dirtyPaths: Array.from(dirtyPaths), pending, error: "The entry is no longer open." };
 
   const taken = new Set(listManifestAssets(index).map((asset) => asset.asset_id));
-  const assetId = uniqueAssetId(params.fileName, taken);
+  const assetId = uniqueAssetId(parseEntityId(entity.id)?.slug ?? "", params.path, taken);
   const context: EditContext = { files, dirtyPaths: new Set(dirtyPaths), pending, author: params.author };
 
   const manifestError = addManifestAsset(context, index, {
