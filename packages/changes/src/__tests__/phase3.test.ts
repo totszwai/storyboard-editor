@@ -162,6 +162,7 @@ describe("Phase 3: reviews, diffs, change-sets, HMAC, and pending ops", () => {
     const headers = await buildWebhookHeaders(body, "top-secret-key");
     expect(headers[CHANGE_SET_EVENT_HEADER]).toBe(CHANGE_SET_EVENT_VALUE);
     expect(headers["Content-Type"]).toBe("application/json");
+    expect(headers["X-Hub-Signature-256"]).toBe(headers[CHANGE_SET_SIGNATURE_HEADER]);
     expect(
       await verifyHmacSha256Signature("top-secret-key", body, headers[CHANGE_SET_SIGNATURE_HEADER]),
     ).toBe(true);
