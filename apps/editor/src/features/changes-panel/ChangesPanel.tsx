@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import "./changesPanel.css";
 import {
   getUndeliveredParticipantIds,
@@ -32,11 +32,11 @@ export interface ChangesPanelProps {
   hasUnsavedEdits: boolean;
   onSelectEntityId: (entityId: string) => void;
   onDiscardUnsaved: () => void;
-  onMarkReviewed: (participantId: string, entityIds: string[]) => Promise<void>;
   onNotifyUpdate: (notifyIds: string[], summaryNote: string) => Promise<void>;
   onResendChangeSet: (entry: ChangeSetLogEntry, notifyIds: string[]) => Promise<void>;
   onCommit: (message: string) => Promise<{ ok: boolean; output: string }>;
   onOpenParticipants: () => void;
+  onOpenReview: () => void;
 }
 
 function formatVal(value: unknown): string {
@@ -62,18 +62,17 @@ export function ChangesPanel({
   hasUnsavedEdits,
   onSelectEntityId,
   onDiscardUnsaved,
-  onMarkReviewed,
   onNotifyUpdate,
   onResendChangeSet,
   onCommit,
   onOpenParticipants,
+  onOpenReview,
 }: ChangesPanelProps) {
   const [selectedNotifyIds, setSelectedNotifyIds] = useState<string[]>(() => {
     const enabled = participants.filter((p) => p.enabled).map((p) => p.id);
     return enabled.length > 0 ? enabled : ["fable"];
   });
   const [summaryNote, setSummaryNote] = useState("");
-  const [selectedReviewIds, setSelectedReviewIds] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState(false);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [commitMessage, setCommitMessage] = useState("");
@@ -114,15 +113,6 @@ export function ChangesPanel({
     );
   }
 
-  function toggleReviewSelect(entityId: string) {
-    setSelectedReviewIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(entityId)) next.delete(entityId);
-      else next.add(entityId);
-      return next;
-    });
-  }
-
   async function handleNotifyClick() {
     if (selectedNotifyIds.length === 0) {
       setNotifyError("Select at least one participant to notify.");
@@ -141,20 +131,6 @@ export function ChangesPanel({
     } finally {
       setSending(false);
     }
-  }
-
-  async function handleMarkSelected() {
-    const ids = Array.from(selectedReviewIds);
-    if (ids.length === 0) return;
-    await onMarkReviewed(activeParticipantId, ids);
-    setSelectedReviewIds(new Set());
-  }
-
-  async function handleMarkAll() {
-    const ids = diffs.map((d) => d.entity.id);
-    if (ids.length === 0) return;
-    await onMarkReviewed(activeParticipantId, ids);
-    setSelectedReviewIds(new Set());
   }
 
   async function handleCommitClick() {
@@ -183,7 +159,6 @@ export function ChangesPanel({
             value={activeParticipantId}
             onChange={(e) => {
               onChangeActiveParticipant(e.target.value);
-              setSelectedReviewIds(new Set());
             }}
           >
             {participants.map((p) => (
@@ -205,111 +180,14 @@ export function ChangesPanel({
 
       <div className="changes-grid">
         <section className="changes-column">
-          <div className="section-header-row">
-            <h3>
+          <div className="review-summary">
+            <span>
               Unreviewed for {activeParticipant?.name ?? activeParticipantId} ({diffs.length})
-            </h3>
-            <div className="section-actions">
-              <button
-                type="button"
-                className="btn btn-xs"
-                disabled={!canWriteRepo || selectedReviewIds.size === 0}
-                onClick={handleMarkSelected}
-              >
-                Mark selected ({selectedReviewIds.size})
-              </button>
-              <button
-                type="button"
-                className="btn btn-xs"
-                disabled={!canWriteRepo || diffs.length === 0}
-                onClick={handleMarkAll}
-              >
-                Mark all reviewed
-              </button>
-            </div>
-          </div>
-
-          {loadingDiffs && <div className="changes-empty">Computing diffs from history…</div>}
-
-          {!loadingDiffs && diffs.length === 0 && (
-            <div className="changes-empty">
-              All entities are reviewed for {activeParticipant?.name ?? activeParticipantId}.
-            </div>
-          )}
-
-          <div className="diff-card-list">
-            {diffs.map((diff) => (
-              <div key={diff.entity.id} className="diff-card">
-                <div className="diff-card-header">
-                  <label className="checkbox-inline">
-                    <input
-                      type="checkbox"
-                      checked={selectedReviewIds.has(diff.entity.id)}
-                      onChange={() => toggleReviewSelect(diff.entity.id)}
-                    />
-                    <button
-                      type="button"
-                      className="id-chip"
-                      onClick={() => onSelectEntityId(diff.entity.id)}
-                    >
-                      {diff.entity.id}
-                    </button>
-                  </label>
-                  <span className="diff-entity-title">{diff.entity.title}</span>
-                  <span className="badge badge-rev">
-                    rev {diff.cursorRevision} → {diff.entity.revision}
-                  </span>
-                  <span className="badge badge-source" title="Diff baseline source">
-                    {diff.baselineSource}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-xs"
-                    disabled={!canWriteRepo}
-                    onClick={() => onMarkReviewed(activeParticipantId, [diff.entity.id])}
-                  >
-                    Mark reviewed
-                  </button>
-                </div>
-
-                {diff.fieldDeltas.length > 0 && (
-                  <FieldDeltaGroup count={diff.fieldDeltas.length}>
-                  <div className="field-delta-list">
-                    {diff.fieldDeltas.map((delta) => (
-                      <div key={delta.fieldPath} className="field-delta-row">
-                        <code className="change-field">{delta.fieldPath}:</code>{" "}
-                        <span className="change-before">{formatVal(delta.before)}</span>{" "}
-                        <span className="change-arrow">→</span>{" "}
-                        <span className="change-after">{formatVal(delta.after)}</span>
-                      </div>
-                    ))}
-                  </div>
-                  </FieldDeltaGroup>
-                )}
-
-                {diff.bodyChanged && (
-                  <div className="prose-diff-block">
-                    <div className="prose-diff-title">
-                      <code>body</code> (prose diff)
-                    </div>
-                    <pre className="prose-diff-pre">
-                      {diff.bodyDiffLines.map((line, idx) => (
-                        <div key={idx} className={`diff-line diff-line-${line.kind}`}>
-                          {line.kind === "add" ? "+ " : line.kind === "remove" ? "- " : "  "}
-                          {line.text}
-                        </div>
-                      ))}
-                    </pre>
-                  </div>
-                )}
-
-                {diff.fieldDeltas.length === 0 && !diff.bodyChanged && (
-                  <div className="changes-empty-inline">
-                    Revision bumped with no field or prose delta vs. baseline.
-                  </div>
-                )}
-              </div>
-            ))}
+              {loadingDiffs ? " …" : ""}
+            </span>
+            <button type="button" className="btn btn-xs" onClick={onOpenReview}>
+              Open review
+            </button>
           </div>
 
           {allPendingEdits.length > 0 && (
@@ -616,16 +494,5 @@ export function ChangesPanel({
         </aside>
       </div>
     </div>
-  );
-}
-
-/** Shows every field inline, or folds them under a disclosure when an entity changed more than 4 fields. */
-function FieldDeltaGroup({ count, children }: { count: number; children: ReactNode }) {
-  if (count <= 4) return <>{children}</>;
-  return (
-    <details className="field-delta-disclosure">
-      <summary>{count} fields changed</summary>
-      {children}
-    </details>
   );
 }
