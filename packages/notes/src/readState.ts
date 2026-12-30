@@ -56,9 +56,10 @@ export function clearReadByExcept(
   return data;
 }
 
-/** A read note shows collapsed unless the user clicked it open. */
+/** Read and resolved notes show collapsed unless the user clicked them open. */
 export function shouldCollapseNote(note: NoteEntity, participantId: string, expanded: boolean): boolean {
-  return isNoteReadBy(note, participantId) && !expanded;
+  if (expanded) return false;
+  return isNoteReadBy(note, participantId) || note.status === "resolved";
 }
 
 /** First few words of the note body, for the collapsed one-line view. */

@@ -112,6 +112,8 @@ describe("Notes panel suggestions", () => {
       data: { ...suggestion.data, resolution: "accepted", resolved_by: "eric" },
     };
     const input = props("There, no mop could ever lift it.", resolved);
+    expect(renderToStaticMarkup(createElement(NotesPanel, input))).toContain("note-collapsed-line");
+    input.read.expandedIds = new Set([resolved.id]);
     const html = renderToStaticMarkup(createElement(NotesPanel, input));
     expect(html).toContain("accepted by eric");
     expect(buttons(input)).toEqual({ accept: undefined, reject: undefined });

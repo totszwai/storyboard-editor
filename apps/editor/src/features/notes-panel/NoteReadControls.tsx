@@ -38,7 +38,7 @@ export function CollapsedNoteLine({
     <button
       type="button"
       className="note-collapsed-line"
-      title="Read. Click to expand."
+      title={note.status === "resolved" ? "Resolved. Click to expand." : "Read. Click to expand."}
       onClick={() => onSetExpanded(note.id, true)}
     >
       <span className="note-meta">{note.author}</span>
