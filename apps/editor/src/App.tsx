@@ -17,28 +17,32 @@ import {
   type VirtualFile,
 } from "@storyboard-editor/repo";
 import {
-  buildChangeSetFromDiffs,
+  buildChangeSetFromPending,
   changeSetLogPath,
   CHANGESETS_DIR_PATH,
   computeEntityDiff,
   createEmptyPendingChanges,
+  DELIVERIES_FILE_PATH,
   findUnreviewedEntities,
-  isAttributedEditItem,
   isNoteChangeItem,
   markEntitiesReviewed,
-  mergePendingMoves,
+  mergePendingChanges,
   nextChangeSetId,
+  parseChangeSetDeliveries,
   parsePendingChanges,
   parseReviewsMap,
   PENDING_FILE_PATH,
+  recordChangeSetDeliveries,
   recordEntityEdit,
   recordMove,
   recordNoteActivity,
   REVIEWS_FILE_PATH,
+  serializeChangeSetDeliveries,
   serializePendingChanges,
   serializeReviewsMap,
   validateChangeSet,
   validateReviewsMap,
+  type ChangeSetDeliveriesMap,
   type ChangeSetLogEntry,
   type ChangeSetPayload,
   type EntityBaseline,
@@ -203,7 +207,10 @@ function toReviewSnapshots(index: StoryIndex): ReviewEntitySnapshot[] {
   return list;
 }
 
-function parseChangeSetLogs(files: VirtualFile[]): ChangeSetLogEntry[] {
+function parseChangeSetLogs(
+  files: VirtualFile[],
+  deliveriesMap: ChangeSetDeliveriesMap,
+): ChangeSetLogEntry[] {
   const entries: ChangeSetLogEntry[] = [];
   const prefix = `${CHANGESETS_DIR_PATH}/`;
   for (const file of files) {
@@ -212,7 +219,12 @@ function parseChangeSetLogs(files: VirtualFile[]): ChangeSetLogEntry[] {
     try {
       const parsed = JSON.parse(file.content) as ChangeSetPayload;
       if (parsed && typeof parsed.id === "string" && Array.isArray(parsed.changes)) {
-        entries.push({ filePath: norm, payload: parsed });
+        const deliveries = deliveriesMap[parsed.id];
+        entries.push({
+          filePath: norm,
+          payload: parsed,
+          ...(deliveries ? { deliveries } : {}),
+        });
       }
     } catch {
       // Ignore malformed log files
@@ -465,9 +477,17 @@ export function App() {
     return pendingFile ? parsePendingChanges(pendingFile.content) : createEmptyPendingChanges();
   }, [files]);
 
+  const deliveriesMap: ChangeSetDeliveriesMap = useMemo(() => {
+    if (!files) return {};
+    const deliveriesFile = files.find(
+      (f) => f.path.replace(/\\/g, "/").replace(/^\/+/, "") === DELIVERIES_FILE_PATH,
+    );
+    return deliveriesFile ? parseChangeSetDeliveries(deliveriesFile.content) : {};
+  }, [files]);
+
   const changeSetLog = useMemo(
-    () => (files ? parseChangeSetLogs(files) : []),
-    [files],
+    () => (files ? parseChangeSetLogs(files, deliveriesMap) : []),
+    [files, deliveriesMap],
   );
   const latestChangeSetId = changeSetLog[0]?.payload.id;
 
@@ -1063,14 +1083,12 @@ export function App() {
       const filesToWrite = files.filter((f) => dirtyPaths.has(f.path));
       let nextFiles = files;
 
-      const hasMovesOrFlags =
-        pending.items.some((i) => i.op === "move" || isNoteChangeItem(i) || isAttributedEditItem(i)) ||
-        pending.reviewFlags.length > 0;
-      if (hasMovesOrFlags) {
+      const hasPendingChanges = pending.items.length > 0 || pending.reviewFlags.length > 0;
+      if (hasPendingChanges) {
         // Re-read pending.json so entries agents appended since the last poll are kept.
         const diskPendingRaw = await diskRefresh.readDiskFile(PENDING_FILE_PATH);
         const diskPending = diskPendingRaw !== null ? parsePendingChanges(diskPendingRaw) : persistedPending;
-        const mergedPending = mergePendingMoves(diskPending, pending);
+        const mergedPending = mergePendingChanges(diskPending, pending);
         const pendingFile: VirtualFile = {
           path: PENDING_FILE_PATH,
           content: serializePendingChanges(mergedPending),
@@ -1394,14 +1412,30 @@ export function App() {
     }
   }
 
+  async function persistDeliveryResults(changeSetId: string, results: WebhookDeliveryResult[]): Promise<VirtualFile> {
+    const diskRaw =
+      folderHandle && folderHandle.mode !== "readonly"
+        ? await diskRefresh.readDiskFile(DELIVERIES_FILE_PATH)
+        : null;
+    const baseMap = diskRaw !== null ? parseChangeSetDeliveries(diskRaw) : deliveriesMap;
+    const nextMap = recordChangeSetDeliveries(baseMap, changeSetId, results);
+    return {
+      path: DELIVERIES_FILE_PATH,
+      content: serializeChangeSetDeliveries(nextMap),
+    };
+  }
+
   async function handleNotifyUpdate(notifyIds: string[], summaryNote: string) {
     if (!files || !folderHandle) return;
     const effectiveAuthor = author.trim() || "eric";
-    const combinedPending = mergePendingMoves(persistedPending, pending);
+    const diskPendingRaw =
+      folderHandle.mode !== "readonly" ? await diskRefresh.readDiskFile(PENDING_FILE_PATH) : null;
+    const diskPending = diskPendingRaw !== null ? parsePendingChanges(diskPendingRaw) : persistedPending;
+    const combinedPending = mergePendingChanges(diskPending, pending);
     const existingIds = changeSetLog.map((e) => e.payload.id);
     const changeSetId = nextChangeSetId(existingIds);
 
-    const payload = buildChangeSetFromDiffs(diffs, combinedPending, {
+    const payload = buildChangeSetFromPending(combinedPending, {
       id: changeSetId,
       repoSlug: repoName || "story-repo",
       author: effectiveAuthor,
@@ -1410,7 +1444,7 @@ export function App() {
     });
 
     if (payload.changes.length === 0) {
-      throw new Error("No field, prose, or move changes to include in the change-set.");
+      throw new Error("No pending edits, moves, or note changes to include in the change-set.");
     }
 
     const validationErrors = validateChangeSet(payload);
@@ -1433,8 +1467,9 @@ export function App() {
       path: PENDING_FILE_PATH,
       content: serializePendingChanges(createEmptyPendingChanges()),
     };
+    const deliveriesFile = await persistDeliveryResults(payload.id, results);
 
-    const metaFiles = [logFile, clearedPendingFile];
+    const metaFiles = [logFile, clearedPendingFile, deliveriesFile];
     if (folderHandle.mode !== "readonly") {
       diskRefresh.noteWriteStarted();
       await writeFilesToFolder(folderHandle, metaFiles);
@@ -1444,18 +1479,32 @@ export function App() {
     const nextFiles = mergeVirtualFiles(files, metaFiles);
     setFiles(nextFiles);
     setSavedFiles((prev) => mergeVirtualFiles(prev, metaFiles));
-    setPending((prev) => ({
-      items: prev.items.filter((i) => i.op !== "move" && !isNoteChangeItem(i)),
-      reviewFlags: [],
-    }));
+    setPending(createEmptyPendingChanges());
     setStatusMessage(`Logged change-set ${payload.id}.`);
   }
 
   async function handleResendChangeSet(entry: ChangeSetLogEntry, notifyIds: string[]) {
+    if (!files) return;
     const targetParticipants = participants.filter((p) => notifyIds.includes(p.id));
     const results = await sendChangeSetWebhooks(entry.payload, targetParticipants);
     setLastDeliveries(results);
-    setStatusMessage(`Resent change-set ${entry.payload.id}.`);
+
+    const deliveriesFile = await persistDeliveryResults(entry.payload.id, results);
+    if (folderHandle && folderHandle.mode !== "readonly") {
+      diskRefresh.noteWriteStarted();
+      await writeFilesToFolder(folderHandle, [deliveriesFile]);
+      await diskRefresh.noteFilesWritten([deliveriesFile.path]);
+    }
+    const nextFiles = mergeVirtualFiles(files, [deliveriesFile]);
+    setFiles(nextFiles);
+    setSavedFiles((prev) => mergeVirtualFiles(prev, [deliveriesFile]));
+
+    const failedCount = results.filter((r) => r.status === "failed").length;
+    setStatusMessage(
+      failedCount === 0
+        ? `Delivered change-set ${entry.payload.id}.`
+        : `Resent change-set ${entry.payload.id} (${failedCount} failed).`,
+    );
   }
 
   async function handleCommit(message: string) {

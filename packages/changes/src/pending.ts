@@ -1,3 +1,4 @@
+import { deepEqual } from "./diff.js";
 import type { ChangeItem, EditChangeItem, MoveChangeItem, PendingChangesState } from "./types.js";
 
 export const PENDING_FILE_PATH = ".story-editor/pending.json";
@@ -48,13 +49,13 @@ export function isNoteChangeItem(item: ChangeItem): item is EditChangeItem {
   );
 }
 
-/** Edit items that carry attribution (accepted suggestions) are persisted so it survives a save. */
-export function isAttributedEditItem(item: ChangeItem): item is EditChangeItem {
-  return !isMoveChangeItem(item) && !(item.entity_id.startsWith("note:") && item.field_path.startsWith("notes/")) && Boolean(item.note);
+export function isEditChangeItem(item: ChangeItem): item is EditChangeItem {
+  return !isMoveChangeItem(item) && !isNoteChangeItem(item);
 }
 
-function attributedKey(item: EditChangeItem): string {
-  return [item.entity_id, item.field_path].join("|");
+/** Edit items that carry attribution (accepted suggestions) are persisted so it survives a save. */
+export function isAttributedEditItem(item: ChangeItem): item is EditChangeItem {
+  return isEditChangeItem(item) && Boolean(item.note);
 }
 
 function moveKey(item: MoveChangeItem): string {
@@ -72,22 +73,52 @@ function noteItemKey(item: EditChangeItem): string {
   return [item.entity_id, item.field_path, item.timestamp, item.note ?? ""].join("|");
 }
 
+function mergeEditItem(items: ChangeItem[], incoming: EditChangeItem): void {
+  const existingIdx = items.findIndex(
+    (candidate): candidate is EditChangeItem =>
+      isEditChangeItem(candidate) &&
+      candidate.entity_id === incoming.entity_id &&
+      candidate.field_path === incoming.field_path,
+  );
+
+  if (existingIdx < 0) {
+    items.push(incoming);
+    return;
+  }
+
+  const existing = items[existingIdx] as EditChangeItem;
+  if (deepEqual(existing.before, incoming.after)) {
+    items.splice(existingIdx, 1);
+    return;
+  }
+
+  const mergedNote = incoming.note ?? existing.note;
+  items[existingIdx] = {
+    ...existing,
+    file_path: incoming.file_path ?? existing.file_path,
+    after: incoming.after,
+    new_revision: incoming.new_revision ?? existing.new_revision,
+    author: incoming.author,
+    timestamp: incoming.timestamp,
+    ...(mergedNote ? { note: mergedNote } : {}),
+  };
+}
+
 /**
- * Merges newly saved pending moves, note activities, and review flags into persisted pending ops.
+ * Merges pending edits, moves, note activities, and review flags into persisted pending ops.
+ * Edits on the same (entity_id, field_path) coalesce while keeping the earliest before/base_revision.
  */
-export function mergePendingMoves(
+export function mergePendingChanges(
   persisted: PendingChangesState,
   unsaved: PendingChangesState,
 ): PendingChangesState {
   const seenMoves = new Set<string>();
   const seenNotes = new Set<string>();
-  const seenAttributed = new Set<string>();
   const items: ChangeItem[] = [];
 
   for (const item of persisted.items) {
     if (isMoveChangeItem(item)) seenMoves.add(moveKey(item));
     if (isNoteChangeItem(item)) seenNotes.add(noteItemKey(item));
-    if (isAttributedEditItem(item)) seenAttributed.add(attributedKey(item));
     items.push(item);
   }
 
@@ -106,12 +137,7 @@ export function mergePendingMoves(
       items.push(item);
       continue;
     }
-    if (isAttributedEditItem(item)) {
-      const key = attributedKey(item);
-      if (seenAttributed.has(key)) continue;
-      seenAttributed.add(key);
-      items.push(item);
-    }
+    mergeEditItem(items, item);
   }
 
   const flagSet = new Set<string>([...persisted.reviewFlags, ...unsaved.reviewFlags]);
@@ -120,3 +146,5 @@ export function mergePendingMoves(
     reviewFlags: Array.from(flagSet),
   };
 }
+
+export const mergePendingMoves = mergePendingChanges;
