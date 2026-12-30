@@ -18,6 +18,7 @@ export const ART_MANIFEST_PATH = "art/manifest.json";
 export const DEFAULT_STYLE_BIBLE_PATH = "art/style-bible.md";
 export const ART_ASSET_TYPES = [
   "concept",
+  "portraits",
   "turnaround",
   "expression-sheet",
   "environment-plate",
@@ -38,7 +39,6 @@ export interface AssetRef {
 export interface ArtAsset extends AssetRef {
   entity_ref: string;
   asset_type: string;
-  sha256: string;
   status: string;
 }
 
@@ -291,7 +291,6 @@ export interface AddArtImageParams {
   assetType: string;
   /** Repo-relative path of the stored image. */
   path: string;
-  sha256: string;
   /** Field path of a single AssetRef to fill (e.g. ["visual_anchor","variants",0,"asset_ref"]); omit to append to asset_refs. */
   fieldPath?: (string | number)[];
   author: string;
@@ -320,6 +319,11 @@ export function addArtImage(
   const entity = index.entitiesByKey.get(params.entityKey);
   if (!entity) return { files, dirtyPaths: Array.from(dirtyPaths), pending, error: "The entry is no longer open." };
 
+  const alreadyLinked = collectGalleryImages(entity, index).some(
+    (image) => image.path.replace(/\\/g, "/").toLowerCase() === params.path.replace(/\\/g, "/").toLowerCase(),
+  );
+  if (alreadyLinked && !params.fieldPath) return { files, dirtyPaths: Array.from(dirtyPaths), pending, error: "That image is already on this entry." };
+
   const taken = new Set(listManifestAssets(index).map((asset) => asset.asset_id));
   const assetId = uniqueAssetId(parseEntityId(entity.id)?.slug ?? "", params.path, taken);
   const context: EditContext = { files, dirtyPaths: new Set(dirtyPaths), pending, author: params.author };
@@ -329,12 +333,11 @@ export function addArtImage(
     entity_ref: params.entityRef,
     asset_type: params.assetType,
     path: params.path,
-    sha256: params.sha256,
     status: "wip",
   });
   if (manifestError) return { files, dirtyPaths: Array.from(dirtyPaths), pending, error: manifestError };
 
-  const ref: AssetRef = { asset_id: assetId, path: params.path, sha256: params.sha256 };
+  const ref: AssetRef = { asset_id: assetId, path: params.path };
   let nextData: Record<string, unknown>;
   if (params.fieldPath) {
     nextData = setAtPath(entity.data, params.fieldPath, ref);
@@ -353,7 +356,7 @@ export interface LinkArtAssetParams {
   author: string;
 }
 
-/** Fills a single AssetRef field from an existing manifest asset, copying its path and sha256. */
+/** Fills a single AssetRef field from an existing manifest asset, copying its path. */
 export function linkExistingArtAsset(
   files: VirtualFile[],
   dirtyPaths: Set<string>,
@@ -365,7 +368,7 @@ export function linkExistingArtAsset(
   const asset = listManifestAssets(index).find((item) => item.asset_id === params.assetId);
   if (!entity || !asset) return { files, dirtyPaths: Array.from(dirtyPaths), pending, error: "That asset is no longer available." };
   const context: EditContext = { files, dirtyPaths: new Set(dirtyPaths), pending, author: params.author };
-  const ref: AssetRef = { asset_id: asset.asset_id, path: asset.path, sha256: asset.sha256 };
+  const ref: AssetRef = { asset_id: asset.asset_id, path: asset.path };
   recordEdit(context, entity, applyEntityEdit(entity, setAtPath(entity.data, params.fieldPath, ref), { author: params.author }));
   return finish(context, asset.asset_id);
 }
@@ -405,4 +408,186 @@ export function removeArtImage(
     }
   }
   return finish(context, params.assetId);
+}
+
+export type ArtTarget =
+  | { kind: "slot"; assetType: string; base: string }
+  | { kind: "variant"; fieldPath: (string | number)[] }
+  | { kind: "concept" };
+
+function getAtPath(data: unknown, fieldPath: (string | number)[]): unknown {
+  let current: unknown = data;
+  for (const key of fieldPath) {
+    if (Array.isArray(current) && typeof key === "number") current = current[key];
+    else current = asRecord(current)?.[key];
+  }
+  return current;
+}
+
+function withoutSha256(record: Record<string, unknown>): Record<string, unknown> {
+  const { sha256: _dropped, ...rest } = record;
+  return rest;
+}
+
+/** Rewrites every AssetRef or manifest entry with this asset id to the new path, dropping its stored sha256. */
+function rewriteAssetPath(value: unknown, assetId: string, path: string): { value: unknown; changed: boolean } {
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item) => {
+      const result = rewriteAssetPath(item, assetId, path);
+      changed ||= result.changed;
+      return result.value;
+    });
+    return { value: changed ? next : value, changed };
+  }
+  const record = asRecord(value);
+  if (!record) return { value, changed: false };
+  if (record.asset_id === assetId && typeof record.path === "string") {
+    if (record.path === path && !("sha256" in record)) return { value, changed: false };
+    return { value: { ...withoutSha256(record), path }, changed: true };
+  }
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, nested] of Object.entries(record)) {
+    const result = rewriteAssetPath(nested, assetId, path);
+    changed ||= result.changed;
+    next[key] = result.value;
+  }
+  return { value: changed ? next : value, changed };
+}
+
+function rewriteEverywhere(context: EditContext, assetId: string, path: string): void {
+  const index = indexStoryFiles(context.files);
+  for (const entity of index.entitiesByKey.values()) {
+    const result = rewriteAssetPath(entity.data, assetId, path);
+    if (result.changed) {
+      recordEdit(context, entity, applyEntityEdit(entity, result.value as Record<string, unknown>, { author: context.author }));
+    }
+  }
+}
+
+export interface SetSlotImageParams {
+  entityKey: string;
+  entityRef: string;
+  assetType: string;
+  /** Asset id currently shown in the slot, if it is linked. */
+  currentAssetId?: string;
+  /** Repo-relative path of the slot's new image. */
+  path: string;
+  fieldPath?: (string | number)[];
+  author: string;
+}
+
+/**
+ * Points a reference or variant slot at its new image, keeping the existing asset id when the slot was linked.
+ * The expressions slot and expression_and_voice.expression_sheet_ref share one asset.
+ */
+export function setSlotImage(
+  files: VirtualFile[],
+  dirtyPaths: Set<string>,
+  pending: PendingChangesState,
+  params: SetSlotImageParams,
+): ArtEditResult {
+  const index = indexStoryFiles(files);
+  const entity = index.entitiesByKey.get(params.entityKey);
+  if (!entity) return { files, dirtyPaths: Array.from(dirtyPaths), pending, error: "The entry is no longer open." };
+  const context: EditContext = { files, dirtyPaths: new Set(dirtyPaths), pending, author: params.author };
+  const manifestAssets = listManifestAssets(index);
+
+  let currentId = params.currentAssetId;
+  if (!currentId && params.fieldPath) {
+    const current = getAtPath(entity.data, params.fieldPath);
+    if (isAssetRef(current)) currentId = current.asset_id;
+  }
+  if (!currentId && params.assetType === "expression-sheet") {
+    const sheet = asRecord(entity.data.expression_and_voice)?.expression_sheet_ref;
+    if (isAssetRef(sheet)) currentId = sheet.asset_id;
+  }
+  if (currentId) {
+    rewriteEverywhere(context, currentId, params.path);
+    let latest = indexStoryFiles(context.files).entitiesByKey.get(params.entityKey)!;
+    // A ref without a manifest entry keeps its id; make sure this slot links it.
+    if (!collectGalleryImages(latest, indexStoryFiles(context.files)).some((image) => image.asset_id === currentId)) {
+      const ref: AssetRef = { asset_id: currentId, path: params.path };
+      const refs = Array.isArray(latest.data.asset_refs) ? latest.data.asset_refs : [];
+      const nextData = params.fieldPath
+        ? setAtPath(latest.data, params.fieldPath, ref)
+        : { ...latest.data, asset_refs: [...refs, ref] };
+      recordEdit(context, latest, applyEntityEdit(latest, nextData, { author: params.author }));
+      latest = indexStoryFiles(context.files).entitiesByKey.get(params.entityKey)!;
+    }
+    const synced = syncExpressionSheet(latest, params, currentId, params.path);
+    if (synced) recordEdit(context, latest, applyEntityEdit(latest, synced, { author: params.author }));
+    return finish(context, currentId);
+  }
+
+  // Unlinked slot image (or empty slot): register a new asset and link it.
+  const taken = new Set(manifestAssets.map((asset) => asset.asset_id));
+  const assetId = uniqueAssetId(parseEntityId(entity.id)?.slug ?? "", params.path, taken);
+  const manifestError = addManifestAsset(context, index, {
+    asset_id: assetId,
+    entity_ref: params.entityRef,
+    asset_type: params.assetType,
+    path: params.path,
+    status: "wip",
+  });
+  if (manifestError) return { files, dirtyPaths: Array.from(dirtyPaths), pending, error: manifestError };
+
+  const latest = indexStoryFiles(context.files).entitiesByKey.get(params.entityKey)!;
+  const ref: AssetRef = { asset_id: assetId, path: params.path };
+  let nextData: Record<string, unknown>;
+  if (params.fieldPath) {
+    nextData = setAtPath(latest.data, params.fieldPath, ref);
+  } else if (params.assetType === "expression-sheet" && asRecord(latest.data.expression_and_voice)) {
+    nextData = setAtPath(latest.data, ["expression_and_voice", "expression_sheet_ref"], ref);
+  } else {
+    const refs = Array.isArray(latest.data.asset_refs) ? latest.data.asset_refs : [];
+    nextData = { ...latest.data, asset_refs: [...refs, ref] };
+  }
+  recordEdit(context, latest, applyEntityEdit(latest, nextData, { author: params.author }));
+  return finish(context, assetId);
+}
+
+/** Makes expression_sheet_ref point at the expressions slot asset when the slot is linked through asset_refs. */
+function syncExpressionSheet(
+  entity: StoryEntity,
+  params: SetSlotImageParams,
+  assetId: string,
+  path: string,
+): Record<string, unknown> | null {
+  if (params.assetType !== "expression-sheet" || params.fieldPath) return null;
+  const voice = asRecord(entity.data.expression_and_voice);
+  if (!voice) return null;
+  const sheet = voice.expression_sheet_ref;
+  if (isAssetRef(sheet) && sheet.asset_id === assetId) return null;
+  return setAtPath(entity.data, ["expression_and_voice", "expression_sheet_ref"], { asset_id: assetId, path });
+}
+
+export interface ArchiveArtImageParams {
+  entityKey: string;
+  assetId: string;
+  /** Path of the image before archiving. */
+  path: string;
+  /** Timestamped archive path, or null when the file was already missing. */
+  archivedPath: string | null;
+  author: string;
+}
+
+/**
+ * Removes a slot image: other entries still using it follow it to its archive path,
+ * then it is unlinked from this entry (and its manifest entry dropped when unused).
+ */
+export function archiveAndRemoveArtImage(
+  files: VirtualFile[],
+  dirtyPaths: Set<string>,
+  pending: PendingChangesState,
+  params: ArchiveArtImageParams,
+): ArtEditResult {
+  const context: EditContext = { files, dirtyPaths: new Set(dirtyPaths), pending, author: params.author };
+  if (params.archivedPath) rewriteEverywhere(context, params.assetId, params.archivedPath);
+  return removeArtImage(context.files, context.dirtyPaths, context.pending, {
+    entityKey: params.entityKey,
+    assetId: params.assetId,
+    author: params.author,
+  });
 }

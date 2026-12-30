@@ -7,6 +7,8 @@ export interface FieldGroup {
   defaultCollapsed: boolean;
 }
 
+const ART_ENTITY_KINDS = new Set(["character", "location", "mech", "prop"]);
+
 export const METADATA_FIELDS = new Set([
   "id",
   "revision",
@@ -47,6 +49,7 @@ export function groupEntityFields(
       if (entityData[key] !== undefined) metadataKeys.push(key);
       continue;
     }
+    if (key === "asset_refs" && ART_ENTITY_KINDS.has(entityKind)) continue;
     if (METADATA_FIELDS.has(key)) {
       metadataKeys.push(key);
       continue;
