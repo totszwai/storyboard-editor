@@ -1,8 +1,8 @@
-export type FollowEvent = "play" | "skip" | "follow" | "user-scroll" | "stop";
+export type FollowEvent = "play" | "skip" | "follow" | "user-scroll" | "note-click" | "stop";
 
-/** Auto-follow stays on until the reader scrolls by hand; Play, skip and Follow turn it back on. */
+/** Auto-follow stays on until the reader scrolls by hand or clicks a note; Play, skip and Follow turn it back on. */
 export function nextFollowState(_isFollowing: boolean, event: FollowEvent): boolean {
-  if (event === "user-scroll") return false;
+  if (event === "user-scroll" || event === "note-click") return false;
   if (event === "stop") return true;
   return true;
 }

@@ -28,6 +28,17 @@ import {
   restoreProseSelection,
   type ProseSelection,
 } from "./proseSelection.js";
+import { centeredScrollTop } from "../read-aloud/autoFollow.js";
+import { currentZoomFactor } from "../text-size/textSize.js";
+import { bodyQuoteAnchor, locateNoteQuote } from "../note-quote/quoteRange.js";
+import {
+  clearPinnedNoteQuote,
+  hoverNoteQuote,
+  noteQuoteCardProps,
+  onNoteQuotePin,
+  pinNoteQuote,
+  useNoteQuoteFocus,
+} from "../note-quote/noteQuoteFocus.js";
 
 export interface ProsePaneProps {
   entity: StoryEntity;
@@ -60,6 +71,7 @@ interface HighlightSegment {
   isOpen?: boolean;
   isReading?: boolean;
   suggestionId?: string;
+  isQuoteFocus?: boolean;
 }
 
 function buildHighlightSegments(
@@ -67,6 +79,7 @@ function buildHighlightSegments(
   noteRanges: { start: number; end: number; noteId: string; isOpen: boolean }[],
   readingRange?: { start: number; end: number } | null,
   suggestionRanges: { start: number; end: number; suggestionId: string }[] = [],
+  quoteRange?: { start: number; end: number } | null,
 ): HighlightSegment[] {
   const combined: {
     start: number;
@@ -75,7 +88,13 @@ function buildHighlightSegments(
     isOpen?: boolean;
     isReading?: boolean;
     suggestionId?: string;
+    isQuoteFocus?: boolean;
   }[] = [];
+
+  // The focused note quote is drawn on top of every other highlight by splitting them at its edges.
+  if (quoteRange && quoteRange.end > quoteRange.start) {
+    combined.push({ ...quoteRange, isQuoteFocus: true });
+  }
 
   if (readingRange && readingRange.end > readingRange.start) {
     combined.push({ start: readingRange.start, end: readingRange.end, isReading: true });
@@ -92,28 +111,30 @@ function buildHighlightSegments(
   }
 
   if (combined.length === 0) return [{ text }];
-  const sorted = [...combined].sort((a, b) => a.start - b.start);
+  const others = combined.filter((r) => !r.isQuoteFocus);
+  const points = new Set<number>([0, text.length]);
+  for (const r of combined) {
+    points.add(Math.max(0, r.start));
+    points.add(Math.min(text.length, r.end));
+  }
+  const bounds = [...points].sort((a, b) => a - b);
   const segments: HighlightSegment[] = [];
-  let cursor = 0;
-
-  for (const r of sorted) {
-    if (r.start < cursor) continue;
-    if (r.start > cursor) {
-      segments.push({ text: text.slice(cursor, r.start) });
-    }
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const start = bounds[i];
+    const end = bounds[i + 1];
+    if (end <= start) continue;
+    const covering = others.find((r) => r.start <= start && r.end >= end);
+    const inQuote = Boolean(quoteRange && quoteRange.start <= start && quoteRange.end >= end);
     segments.push({
-      text: text.slice(r.start, r.end),
-      noteId: r.noteId,
-      isOpen: r.isOpen,
-      isReading: r.isReading,
-      suggestionId: r.suggestionId,
+      text: text.slice(start, end),
+      noteId: covering?.noteId,
+      isOpen: covering?.isOpen,
+      isReading: covering?.isReading,
+      suggestionId: covering?.suggestionId,
+      isQuoteFocus: inQuote,
     });
-    cursor = r.end;
   }
 
-  if (cursor < text.length) {
-    segments.push({ text: text.slice(cursor) });
-  }
   return segments;
 }
 
@@ -122,11 +143,15 @@ function ProseMarginStrip({
   proseNotes,
   resolutions,
   onSelectNote,
+  visibleProse,
+  proseStart,
 }: {
   entityId: string;
   proseNotes: NoteEntity[];
   resolutions?: Map<string, NoteAnchorResolution>;
   onSelectNote?: (noteId: string) => void;
+  visibleProse: string;
+  proseStart: number;
 }) {
   const { expandedIds, setExpanded } = useExpandedReadNotes();
   if (proseNotes.length === 0) return null;
@@ -143,6 +168,8 @@ function ProseMarginStrip({
         );
         const quote = bodyAnchor?.anchor.quote ?? rawAnchor?.quote;
         const isOrphaned = bodyAnchor?.status === "orphaned";
+        const quoteMissing =
+          Boolean(bodyQuoteAnchor(note, entityId)) && !locateNoteQuote(note, entityId, visibleProse, proseStart);
 
         if (note.status === "resolved" && !expandedIds.has(note.id)) {
           return (
@@ -160,7 +187,11 @@ function ProseMarginStrip({
             key={note.id}
             type="button"
             className={`prose-margin-card ${isOrphaned ? "prose-margin-orphaned" : ""}`}
-            onClick={() => onSelectNote?.(note.id)}
+            {...noteQuoteCardProps(note.id)}
+            onClick={() => {
+              onSelectNote?.(note.id);
+              pinNoteQuote(note.id);
+            }}
           >
             <div className="prose-margin-meta">
               <span className={`badge ${note.status === "open" ? "badge-note" : "badge-ok"}`}>
@@ -170,11 +201,8 @@ function ProseMarginStrip({
               {isOrphaned && <span className="badge badge-err">orphaned</span>}
               <span className="note-meta">{note.author}</span>
             </div>
-            {quote && (
-              <div className="prose-margin-quote">
-                &ldquo;{quote.length > 72 ? `${quote.slice(0, 72)}…` : quote}&rdquo;
-              </div>
-            )}
+            {quote && <div className="prose-margin-quote">&ldquo;{quote}&rdquo;</div>}
+            {quoteMissing && <div className="note-quote-missing">quote not found</div>}
             <div className="prose-margin-excerpt">{note.body.trim().slice(0, 90)}</div>
           </button>
         );
@@ -204,6 +232,9 @@ export function ProsePane({
   const [showHighlights, setShowHighlights] = useState(false);
   const caretRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const quoteMarkRef = useRef<HTMLElement | null>(null);
+  const proseScrollTopRef = useRef(0);
+  const quoteFocus = useNoteQuoteFocus();
   const activeReadingRef = useRef<HTMLElement | null>(null);
   const playerRef = useRef<ReadAloudPlayer | null>(null);
   const [playback, setPlayback] = useState<PlaybackState>({
@@ -233,6 +264,19 @@ export function ProsePane({
     setSelectedQuote("");
   }, [entity.id, entity.path]);
 
+  useEffect(() => {
+    hoverNoteQuote(null);
+    clearPinnedNoteQuote();
+  }, [entity.id, entity.path]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") clearPinnedNoteQuote();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const resolvedScene = useMemo(
     () => (entity.kind === "scene" ? resolveSceneProse(entity, index) : null),
     [entity, index],
@@ -248,6 +292,30 @@ export function ProsePane({
   );
   const sceneProseStart = sceneMetadata?.proseStart ?? 0;
   const visibleSceneProse = resolvedScene ? resolvedScene.prose.slice(sceneProseStart) : "";
+  const quoteProseStart = entity.kind === "scene" ? sceneProseStart : 0;
+  const quoteProse = entity.kind === "scene" ? visibleSceneProse : entity.body;
+
+  const quoteFocusNoteId = quoteFocus.hoveredNoteId ?? quoteFocus.pinnedNoteId;
+  const quoteFocusNote = proseNotes.find((note) => note.id === quoteFocusNoteId);
+  const quoteFocusRange = quoteFocusNote
+    ? locateNoteQuote(quoteFocusNote, entity.id, quoteProse, quoteProseStart)
+    : null;
+
+  // Center the pinned quote in its own prose container (never the page) after a card click.
+  const pinnedScrollCount = quoteFocus.pinnedNoteId ? quoteFocus.pinCount : 0;
+  const isPinnedQuoteShown = Boolean(quoteFocus.pinnedNoteId) && quoteFocusNote?.id === quoteFocus.pinnedNoteId && Boolean(quoteFocusRange);
+
+  // The prose swaps between a textarea and the highlight view; carry its scroll position across.
+  function attachProseBox<T extends HTMLElement>(ref: { current: T | null }) {
+    return (element: T | null) => {
+      ref.current = element;
+      if (element && !isPinnedQuoteShown) element.scrollTop = proseScrollTopRef.current;
+    };
+  }
+  function rememberProseScroll(event: { currentTarget: HTMLElement }) {
+    proseScrollTopRef.current = event.currentTarget.scrollTop;
+  }
+
 
   const readableProse = useMemo(() => {
     if (entity.kind === "scene") return resolvedScene && !resolvedScene.missing ? resolvedScene.prose.slice(sceneProseStart) : "";
@@ -434,6 +502,20 @@ export function ProsePane({
     `${playback.activeSentence?.start ?? -1}:${playback.activeSentence?.end ?? -1}`,
   );
 
+  useEffect(() => {
+    const mark = quoteMarkRef.current;
+    const container = readingContainerRef.current;
+    if (!pinnedScrollCount || !mark || !container) return;
+    // Clicking a note counts as a manual scroll, so read-aloud stops pulling the view back.
+    dispatchFollow("note-click");
+    const zoom = currentZoomFactor();
+    const markTopInBox =
+      (mark.getBoundingClientRect().top - container.getBoundingClientRect().top) / zoom - container.clientTop;
+    container.scrollTop = centeredScrollTop(container, markTopInBox, mark.getBoundingClientRect().height / zoom);
+  }, [pinnedScrollCount]);
+
+  useEffect(() => onNoteQuotePin(() => dispatchFollow("note-click")), [dispatchFollow]);
+
   function renderHighlightedProse(text: string) {
     const readingRange = isReadingActive && playback.activeSentence
       ? { start: playback.activeSentence.start, end: playback.activeSentence.end }
@@ -444,11 +526,13 @@ export function ProsePane({
       showHighlights ? highlightRanges : [],
       readingRange,
       showSuggestions ? suggestionRanges : [],
+      quoteFocusRange,
     );
     return (
       <div
         className="prose-body prose-highlighted"
-        ref={readingContainerRef}
+        ref={attachProseBox(readingContainerRef)}
+        onScroll={rememberProseScroll}
         tabIndex={-1}
         onMouseUp={captureProseSelection}
         onKeyUp={captureProseSelection}
@@ -458,8 +542,29 @@ export function ProsePane({
         onKeyDown={() => {
           userClearedSelectionRef.current = true;
         }}
+        onClick={(event) => {
+          if (!(event.target as HTMLElement).closest(".prose-mark-quote")) clearPinnedNoteQuote();
+        }}
       >
         {segments.map((seg, idx) => {
+          if (seg.isQuoteFocus) {
+            const classes = ["prose-mark-quote"];
+            if (seg.isReading) classes.push("prose-mark-reading");
+            if (seg.suggestionId) classes.push("prose-mark-suggestion");
+            if (seg.noteId) classes.push(seg.isOpen ? "prose-mark-open" : "prose-mark-closed");
+            return (
+              <mark
+                key={idx}
+                ref={(el) => {
+                  quoteMarkRef.current = el;
+                  if (seg.isReading) activeReadingRef.current = el;
+                }}
+                className={classes.join(" ")}
+              >
+                {seg.text}
+              </mark>
+            );
+          }
           if (seg.isReading) {
             return (
               <mark
@@ -666,11 +771,12 @@ export function ProsePane({
           <div className="empty-state">Prose file "{resolvedScene.sourcePath}" was not found in this folder.</div>
         ) : (
           <div className={`prose-layout ${proseNotes.length > 0 ? "prose-layout-with-margin" : ""}`}>
-            {showHighlights || isReadingActive || showSuggestionHighlights ? (
+            {showHighlights || isReadingActive || showSuggestionHighlights || quoteFocusRange ? (
               renderHighlightedProse(visibleSceneProse)
             ) : (
               <textarea
-                ref={textareaRef}
+                ref={attachProseBox(textareaRef)}
+                onScroll={rememberProseScroll}
                 className="prose-textarea"
                 value={visibleSceneProse}
                 placeholder="Write scene prose here..."
@@ -692,6 +798,8 @@ export function ProsePane({
               proseNotes={proseNotes}
               resolutions={resolutions}
               onSelectNote={onSelectNote}
+              visibleProse={quoteProse}
+              proseStart={quoteProseStart}
             />
           </div>
         )}
@@ -731,11 +839,12 @@ export function ProsePane({
     <div className="pane-scroll prose-pane">
       {renderProseToolbar(true)}
       <div className={`prose-layout ${proseNotes.length > 0 ? "prose-layout-with-margin" : ""}`}>
-        {showHighlights || isReadingActive || showSuggestionHighlights ? (
+        {showHighlights || isReadingActive || showSuggestionHighlights || quoteFocusRange ? (
           renderHighlightedProse(entity.body)
         ) : (
           <textarea
-            ref={textareaRef}
+            ref={attachProseBox(textareaRef)}
+                onScroll={rememberProseScroll}
             className="prose-textarea"
             value={entity.body}
             placeholder="Write markdown notes..."
@@ -753,6 +862,8 @@ export function ProsePane({
           proseNotes={proseNotes}
           resolutions={resolutions}
           onSelectNote={onSelectNote}
+          visibleProse={quoteProse}
+          proseStart={quoteProseStart}
         />
         {renderSuggestionReview()}
       </div>
