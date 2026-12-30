@@ -100,6 +100,7 @@ import { ExplorerSidebar } from "./features/explorer/ExplorerSidebar.js";
 import { summarizeEntityIssues } from "./features/explorer/explorerModel.js";
 import { SearchSidebar } from "./features/search-sidebar/SearchSidebar.js";
 import { SettingsSidebar } from "./features/settings-sidebar/SettingsSidebar.js";
+import { currentZoomFactor, loadTextSize, useTextSizeEffects } from "./features/text-size/textSize.js";
 import { EditorTabs, type EditorTabItem } from "./features/editor-tabs/EditorTabs.js";
 import { EntityForm } from "./features/entity-form/EntityForm.js";
 import { RawView } from "./features/raw-view/RawView.js";
@@ -228,6 +229,8 @@ export function App() {
   const [redoStack, setRedoStack] = useState<EditorSnapshot[]>([]);
   const [author, setAuthor] = useState<string>("eric");
   const [ttsSettings, setTtsSettings] = useState<TtsSettings>(() => loadTtsSettings());
+  const [textSize, setTextSize] = useState<number>(() => loadTextSize());
+  const changeTextSize = useTextSizeEffects(textSize, setTextSize);
   const handleChangeTtsSettings = useCallback((next: TtsSettings) => {
     setTtsSettings(next);
     saveTtsSettings(next);
@@ -370,7 +373,7 @@ export function App() {
   useEffect(() => {
     function handleMouseMove(e: MouseEvent) {
       if (!resizingRef.current) return;
-      const nextWidth = Math.min(560, Math.max(200, e.clientX - 44));
+      const nextWidth = Math.min(560, Math.max(200, e.clientX / currentZoomFactor() - 44));
       setSidebarWidth(nextWidth);
     }
     function handleMouseUp() {
@@ -1713,6 +1716,8 @@ export function App() {
                       ttsSettings={ttsSettings}
                       onChangeTtsSettings={handleChangeTtsSettings}
                       castCharIds={collectCastCharIds(index)}
+                      textSize={textSize}
+                      onChangeTextSize={changeTextSize}
                     />
                   )}
                 </aside>
