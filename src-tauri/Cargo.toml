@@ -1,6 +1,6 @@
 [package]
 name = "storyboard-editor"
-version = "0.1.13"
+version = "0.1.14"
 description = "Storyboard Editor desktop app for story-ip-repo-workflow repositories."
 edition = "2021"
 
