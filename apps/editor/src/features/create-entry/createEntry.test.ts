@@ -29,5 +29,7 @@ describe("create entry", () => {
     expect(buildNamedEntry("char", "kaelen", "eric", index, files).error).toMatch(/already exists/);
     expect(buildNamedEntry("mech", "Arc Blade", "eric", index, files).error).toMatch(/already exists/);
     expect(findDuplicateEntry("loc:nowhere", index, files)).toBeNull();
+    expect(buildNamedEntry("prop", "Ion Lance", "eric", index, files).sheet?.file.path).toBe("bible/props/ion-lance.md");
+    expect(buildNamedEntry("mech", "Iron Warden", "eric", index, files).sheet?.file.path).toBe("bible/tech/iron-warden.md");
   });
 });

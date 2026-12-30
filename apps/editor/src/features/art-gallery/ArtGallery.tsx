@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
 import type { StoryEntity, StoryIndex } from "@storyboard-editor/repo";
 import { AssetImage } from "./AssetImage.js";
-import { ART_ASSET_TYPES, collectGalleryImages, listManifestAssets, type GalleryImage } from "./artManifestModel.js";
+import { ART_ASSET_TYPES, collectGalleryImages, listManifestAssets, unlinkedFolderImages, type GalleryImage } from "./artManifestModel.js";
 
 export interface ArtActions {
-  assetFolder: string | null;
+  /** Absolute path of the open story repo; stored asset paths are relative to it. */
+  storyRoot: string | null;
   canUseFiles: boolean;
-  onChooseAssetFolder: () => void;
+  /** Repo-relative paths of images in the entity's assets/<type>/<slug>/ folder. */
+  listFolderImages: (entityId: string) => Promise<string[]>;
+  /** Changes after an image is stored, so galleries re-list their folder. */
+  folderVersion: number;
   /** Picks and stores an image, then links it. fieldPath targets a single AssetRef field; otherwise asset_refs. */
   onAddArtImage: (entityKey: string, entityRef: string, assetType: string, fieldPath?: (string | number)[]) => void;
   onLinkArtAsset: (entityKey: string, fieldPath: (string | number)[], assetId: string) => void;
@@ -31,27 +35,13 @@ export function AssetTypeSelect({ value, onChange }: { value: string; onChange: 
   );
 }
 
-export function AssetFolderButton({ actions }: { actions: ArtActions }) {
-  if (!actions.canUseFiles) return <span className="art-hint">Art files need the desktop app.</span>;
-  return (
-    <button
-      type="button"
-      className="btn btn-xs"
-      title={actions.assetFolder ?? "Choose the folder outside the story repo where art files are kept"}
-      onClick={actions.onChooseAssetFolder}
-    >
-      {actions.assetFolder ? "Asset folder: " + actions.assetFolder.split("/").filter(Boolean).pop() : "Choose asset folder…"}
-    </button>
-  );
-}
-
 function Lightbox({
   image,
-  assetFolder,
+  storyRoot,
   onClose,
 }: {
   image: GalleryImage;
-  assetFolder: string | null;
+  storyRoot: string | null;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -65,7 +55,7 @@ function Lightbox({
   return (
     <div className="modal-backdrop art-lightbox" role="dialog" aria-modal="true" aria-label={image.asset_id} onClick={onClose}>
       <div className="art-lightbox-body" onClick={(event) => event.stopPropagation()}>
-        <AssetImage assetFolder={assetFolder} path={image.path} alt={image.asset_id} className="art-lightbox-image" />
+        <AssetImage storyRoot={storyRoot} path={image.path} alt={image.asset_id} className="art-lightbox-image" />
         <div className="art-lightbox-caption">
           <span>{image.asset_id}</span>
           <span className="art-hint">{image.path}</span>
@@ -89,7 +79,21 @@ export function ArtGallery({
 }) {
   const [assetType, setAssetType] = useState<string>("concept");
   const [opened, setOpened] = useState<GalleryImage | null>(null);
-  const images = collectGalleryImages(entity, index);
+  const linkedImages = collectGalleryImages(entity, index);
+  const [folderImages, setFolderImages] = useState<string[]>([]);
+
+  // Lists only this entity's asset folder, when its page opens or an image is stored; the disk poll is untouched.
+  useEffect(() => {
+    let cancelled = false;
+    void actions.listFolderImages(entity.id).then((paths) => {
+      if (!cancelled) setFolderImages(paths);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [actions.listFolderImages, actions.folderVersion, entity.id, index]);
+
+  const images = [...linkedImages, ...unlinkedFolderImages(folderImages, linkedImages)];
 
   return (
     <div className="art-gallery">
@@ -107,7 +111,7 @@ export function ArtGallery({
         >
           + Add image
         </button>
-        <AssetFolderButton actions={actions} />
+        {!actions.canUseFiles && <span className="art-hint">Art files need the desktop app.</span>}
       </div>
       {images.length > 0 && (
         <div className="art-gallery-grid">
@@ -119,11 +123,12 @@ export function ArtGallery({
                 title={image.asset_id + " — " + image.path}
                 onClick={() => setOpened(image)}
               >
-                <AssetImage assetFolder={actions.assetFolder} path={image.path} alt={image.asset_id} className="art-thumb-image" />
+                <AssetImage storyRoot={actions.storyRoot} path={image.path} alt={image.asset_id} className="art-thumb-image" />
               </button>
               <figcaption className="art-thumb-caption" title={image.label}>
                 {image.label}
               </figcaption>
+              {!image.unlinked && (
               <button
                 type="button"
                 className="art-thumb-remove"
@@ -133,11 +138,12 @@ export function ArtGallery({
               >
                 ×
               </button>
+              )}
             </figure>
           ))}
         </div>
       )}
-      {opened && <Lightbox image={opened} assetFolder={actions.assetFolder} onClose={() => setOpened(null)} />}
+      {opened && <Lightbox image={opened} storyRoot={actions.storyRoot} onClose={() => setOpened(null)} />}
     </div>
   );
 }
@@ -174,7 +180,7 @@ export function AssetRefField({
           title={assetId + " — " + path}
           onClick={() => setOpened({ asset_id: assetId, path, label: assetId })}
         >
-          <AssetImage assetFolder={actions.assetFolder} path={path} alt={assetId} className="art-ref-image" />
+          <AssetImage storyRoot={actions.storyRoot} path={path} alt={assetId} className="art-ref-image" />
         </button>
       )}
       <div className="art-ref-controls">
@@ -206,7 +212,7 @@ export function AssetRefField({
           </select>
         )}
       </div>
-      {opened && <Lightbox image={opened} assetFolder={actions.assetFolder} onClose={() => setOpened(null)} />}
+      {opened && <Lightbox image={opened} storyRoot={actions.storyRoot} onClose={() => setOpened(null)} />}
     </div>
   );
 }

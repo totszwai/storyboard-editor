@@ -1,27 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { VirtualFile } from "@storyboard-editor/repo";
+import { useCallback, useRef, useState } from "react";
+import { indexStoryFiles, type VirtualFile } from "@storyboard-editor/repo";
+import { parseEntityId } from "@storyboard-editor/schema";
 import type { PendingChangesState } from "@storyboard-editor/changes";
 import type { FolderHandle } from "../../folderLoader.js";
 import {
-  assetFolderProblem,
   canUseAssetFiles,
-  loadAssetFolder,
+  listEntityAssetImages,
   pickAssetFile,
-  pickAssetFolder,
-  saveAssetFolder,
-  storeAssetFile,
+  storeEntityAsset,
   storyRootPath,
-  storySettingsKey,
 } from "../assets/assetFiles.js";
 import type { ArtActions } from "./ArtGallery.js";
-import { addArtImage, linkExistingArtAsset, removeArtImage, type ArtEditResult } from "./artManifestModel.js";
+import {
+  addArtImage,
+  assetFolderForRef,
+  conventionalAssetBaseName,
+  linkExistingArtAsset,
+  removeArtImage,
+  type ArtEditResult,
+} from "./artManifestModel.js";
 
 export interface ArtEditorState {
   files: VirtualFile[] | null;
   dirtyPaths: Set<string>;
   pending: PendingChangesState;
   folderHandle: FolderHandle | null;
-  repoName: string;
+  repoName?: string;
   author: string;
 }
 
@@ -39,31 +43,9 @@ export function useArtGallery({ state, pushSnapshot, applyResult, setStatusMessa
   // File dialogs are awaited, so edits afterwards read the latest state through this ref.
   const stateRef = useRef(state);
   stateRef.current = state;
-  const storyKey = storySettingsKey(state.folderHandle, state.repoName);
-  const [assetFolder, setAssetFolder] = useState<string | null>(null);
-
-  useEffect(() => {
-    setAssetFolder(state.folderHandle ? loadAssetFolder(storyKey) : null);
-  }, [storyKey, state.folderHandle]);
-
-  const chooseAssetFolder = useCallback(async (): Promise<string | null> => {
-    const picked = await pickAssetFolder();
-    if (!picked) return null;
-    const problem = assetFolderProblem(picked, storyRootPath(stateRef.current.folderHandle));
-    if (problem) {
-      setStatusMessage(problem);
-      return null;
-    }
-    saveAssetFolder(storySettingsKey(stateRef.current.folderHandle, stateRef.current.repoName), picked);
-    setAssetFolder(picked);
-    return picked;
-  }, [setStatusMessage]);
-
-  const ensureAssetFolder = useCallback(async (): Promise<string | null> => {
-    const remembered = loadAssetFolder(storySettingsKey(stateRef.current.folderHandle, stateRef.current.repoName));
-    if (remembered && !assetFolderProblem(remembered, storyRootPath(stateRef.current.folderHandle))) return remembered;
-    return chooseAssetFolder();
-  }, [chooseAssetFolder]);
+  const storyRoot = storyRootPath(state.folderHandle);
+  // Bumped after storing an image so galleries re-list their entity folder.
+  const [folderVersion, setFolderVersion] = useState(0);
 
   const commit = useCallback(
     (build: (latest: ArtEditorState & { files: VirtualFile[] }) => ArtEditResult) => {
@@ -84,30 +66,37 @@ export function useArtGallery({ state, pushSnapshot, applyResult, setStatusMessa
     (entityKey: string, entityRef: string, assetType: string, fieldPath?: (string | number)[]) => {
       void (async () => {
         try {
-          const folder = await ensureAssetFolder();
-          if (!folder) return;
-          const picked = await pickAssetFile(IMAGE_FILTERS, folder);
+          const root = storyRootPath(stateRef.current.folderHandle);
+          const files = stateRef.current.files;
+          const entity = files ? indexStoryFiles(files).entitiesByKey.get(entityKey) : undefined;
+          const folder = entity ? assetFolderForRef(entity.id) : null;
+          if (!root || !folder) {
+            setStatusMessage("This entry has no standard asset folder.");
+            return;
+          }
+          const picked = await pickAssetFile(IMAGE_FILTERS, root);
           if (!picked) return;
-          const stored = await storeAssetFile(picked, folder);
+          const baseName = conventionalAssetBaseName(assetType, parseEntityId(entityRef)?.variant);
+          const stored = await storeEntityAsset(picked, root, folder, baseName);
+          setFolderVersion((version) => version + 1);
           commit((latest) =>
             addArtImage(latest.files, latest.dirtyPaths, latest.pending, {
               entityKey,
               entityRef,
               assetType,
-              fileName: picked.name,
               path: stored.path,
               sha256: stored.sha256,
               fieldPath,
               author: latest.author.trim() || "eric",
             }),
           );
-          setStatusMessage(stored.copied ? "Copied " + picked.name + " into the asset folder" : null);
+          setStatusMessage(stored.copied ? "Copied " + picked.name + " to " + stored.path : null);
         } catch (error) {
           setStatusMessage("Could not add image: " + (error instanceof Error ? error.message : String(error)));
         }
       })();
     },
-    [ensureAssetFolder, commit, setStatusMessage],
+    [commit, setStatusMessage],
   );
 
   const onLinkArtAsset = useCallback(
@@ -137,10 +126,20 @@ export function useArtGallery({ state, pushSnapshot, applyResult, setStatusMessa
     [commit],
   );
 
+  const listFolderImages = useCallback(
+    async (entityId: string): Promise<string[]> => {
+      const folder = assetFolderForRef(entityId);
+      if (!storyRoot || !folder) return [];
+      return listEntityAssetImages(storyRoot, folder);
+    },
+    [storyRoot],
+  );
+
   return {
-    assetFolder,
+    storyRoot,
     canUseFiles: canUseAssetFiles() && state.folderHandle?.mode === "tauri",
-    onChooseAssetFolder: () => void chooseAssetFolder(),
+    listFolderImages,
+    folderVersion,
     onAddArtImage,
     onLinkArtAsset,
     onRemoveArtImage,

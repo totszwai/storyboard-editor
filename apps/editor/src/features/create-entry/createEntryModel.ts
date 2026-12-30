@@ -5,6 +5,7 @@ import {
   type CreatableStubPrefix,
   type StoryIndex,
   type VirtualFile,
+  bibleSheetPath,
 } from "@storyboard-editor/repo";
 import { parseEntityId } from "@storyboard-editor/schema";
 
@@ -21,17 +22,7 @@ export function slugifyName(name: string): string {
 export function stubSheetPath(targetId: string): string | null {
   const parsed = parseEntityId(targetId);
   if (!parsed || !canCreateStubSheet(targetId)) return null;
-  switch (parsed.prefix) {
-    case "char":
-      return `bible/characters/${parsed.slug}.md`;
-    case "loc":
-      return `bible/locations/${parsed.slug}.md`;
-    case "faction":
-      return `bible/factions/${parsed.slug}.md`;
-    default:
-      // mech and prop share one folder
-      return `bible/tech-and-props/${parsed.slug}.md`;
-  }
+  return bibleSheetPath(parsed.prefix, parsed.slug);
 }
 
 function normalizePath(path: string): string {
@@ -56,7 +47,11 @@ export function findDuplicateEntry(
   );
   if (existingId) return `${existingId} already exists.`;
 
-  if (files.some((file) => normalizePath(file.path) === path)) return `${path} already exists.`;
+  const paths = [path];
+  // Sheets created before the standard layout live in bible/tech-and-props/.
+  if (parsed.prefix === "mech" || parsed.prefix === "prop") paths.push(`bible/tech-and-props/${parsed.slug}.md`);
+  const taken = paths.find((candidate) => files.some((file) => normalizePath(file.path) === candidate));
+  if (taken) return `${taken} already exists.`;
   return null;
 }
 
