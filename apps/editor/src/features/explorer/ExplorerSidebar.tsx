@@ -9,6 +9,7 @@ import type {
   StoryOutline,
   VirtualFile,
 } from "@storyboard-editor/repo";
+import { listManifestAssets } from "../art-gallery/artManifestModel.js";
 import {
   countStoryEntities,
   filterStorySection,
@@ -37,6 +38,7 @@ export interface ExplorerSidebarProps {
     toIndex: number,
   ) => void;
   onCreateEntry?: (request: CreateEntryRequest) => void;
+  onSelectArtAsset?: (entityRef: string) => void;
 }
 
 type SectionId =
@@ -600,6 +602,7 @@ export function ExplorerSidebar({
   onReorderBook,
   onMoveChapter,
   onCreateEntry,
+  onSelectArtAsset,
 }: ExplorerSidebarProps) {
   const [expanded, setExpanded] = useState<Record<SectionId, boolean>>(loadExpandedSections);
   const [filters, setFilters] = useState<Record<SectionId, string>>({
@@ -1089,17 +1092,32 @@ export function ExplorerSidebar({
                       <div className="section-empty">None</div>
                     ) : (
                       filteredArt.map((item) => (
-                        <EntityRow
-                          key={item.key}
-                          entity={item}
-                          label={item.title}
-                          selectedKey={selectedKey}
-                          issueSummaryByKey={issueSummaryByKey}
-                          openNoteCountByEntityId={index.openNoteCountByEntityId}
-                          unreviewedEntityIds={unreviewedEntityIds}
-                          activeParticipantName={activeParticipantName}
-                          onSelect={onSelectEntity}
-                        />
+                        <div key={item.key} className="tree-group">
+                          <EntityRow
+                            entity={item}
+                            label={item.title}
+                            selectedKey={selectedKey}
+                            issueSummaryByKey={issueSummaryByKey}
+                            openNoteCountByEntityId={index.openNoteCountByEntityId}
+                            unreviewedEntityIds={unreviewedEntityIds}
+                            activeParticipantName={activeParticipantName}
+                            onSelect={onSelectEntity}
+                          />
+                          <div className="tree-children">
+                            {listManifestAssets(index).map((asset) => (
+                              <button
+                                key={asset.asset_id}
+                                type="button"
+                                className="tree-row art-sidebar-row"
+                                title={`${asset.asset_id} — ${asset.entity_ref} — ${asset.path}`}
+                                onClick={() => onSelectArtAsset?.(asset.entity_ref)}
+                              >
+                                <span className="tree-label">{asset.asset_id}</span>
+                                <span className="art-hint">{asset.entity_ref}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       ))
                     )
                   }

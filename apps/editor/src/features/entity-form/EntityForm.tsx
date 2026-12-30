@@ -10,6 +10,8 @@ import {
 } from "@storyboard-editor/schema";
 import type { NoteEntity, StoryEntity, StoryIndex, ValidationIssue } from "@storyboard-editor/repo";
 import { DEPRECATED_REVIEW_FIELDS, groupEntityFields, type FieldGroup } from "./fieldGroups.js";
+import { ArtGallery, AssetRefField, type ArtActions } from "../art-gallery/ArtGallery.js";
+import { ART_ENTITY_KINDS } from "../art-gallery/artManifestModel.js";
 
 export interface EntityFormProps {
   entity: StoryEntity;
@@ -20,6 +22,7 @@ export interface EntityFormProps {
   onChangeData: (nextData: Record<string, unknown>) => void;
   onAddFieldNote?: (fieldPath: string) => void;
   onSelectNote?: (noteId: string) => void;
+  artActions?: ArtActions;
 }
 
 const READONLY_FIELDS = new Set(["id", "revision", "updated_at", "updated_by"]);
@@ -206,6 +209,10 @@ function IdPicker({
 
 function FieldEditor({
   value,
+  fieldPath,
+  entity,
+  entityRef,
+  artActions,
   rawSchema,
   resolvedSchema,
   index,
@@ -216,11 +223,29 @@ function FieldEditor({
   rawSchema?: JsonSchemaObject;
   resolvedSchema?: JsonSchemaObject;
   index: StoryIndex;
+  fieldPath: (string | number)[];
+  entity: StoryEntity;
+  entityRef: string;
+  artActions?: ArtActions;
   onNavigateId: (typedId: string) => void;
   onChange: (next: unknown) => void;
 }) {
   const [newArrayId, setNewArrayId] = useState("");
   const resolved = resolvedSchema ?? (rawSchema ? resolveSchemaRef(rawSchema) : undefined);
+  const childProps = { entity, artActions, index, onNavigateId };
+
+  if (artActions && ART_ENTITY_KINDS.has(entity.kind) && getRefDefName(rawSchema) === "AssetRef") {
+    return (
+      <AssetRefField
+        value={value}
+        entity={entity}
+        entityRef={entityRef}
+        fieldPath={fieldPath}
+        index={index}
+        actions={artActions}
+      />
+    );
+  }
 
   // Enum select
   if (Array.isArray(resolved?.enum)) {
@@ -386,6 +411,9 @@ function FieldEditor({
           <div key={idx} className="array-item-row">
             <div style={{ flex: 1 }}>
               <FieldEditor
+                {...childProps}
+                fieldPath={[...fieldPath, idx]}
+                entityRef={typeof (item as Record<string, unknown>)?.variant_id === "string" ? String((item as Record<string, unknown>).variant_id) : entityRef}
                 value={item}
                 rawSchema={rawItemSchema}
                 resolvedSchema={resolvedItemSchema}
@@ -436,6 +464,9 @@ function FieldEditor({
             <div className="form-subkey">{subKey}</div>
             <div className="form-subval">
               <FieldEditor
+                {...childProps}
+                fieldPath={[...fieldPath, subKey]}
+                entityRef={entityRef}
                 value={obj[subKey]}
                 rawSchema={subProps[subKey]?.raw}
                 resolvedSchema={subProps[subKey]?.resolved}
@@ -523,6 +554,7 @@ export function EntityForm({
   onChangeData,
   onAddFieldNote,
   onSelectNote,
+  artActions,
 }: EntityFormProps) {
   const schema = getSchemaForKind(entity.kind);
   const propSchemas = useMemo(
@@ -593,6 +625,9 @@ export function EntityForm({
 
   return (
     <div className="pane-scroll">
+      {artActions && ART_ENTITY_KINDS.has(entity.kind) && (
+        <ArtGallery entity={entity} index={index} actions={artActions} />
+      )}
       <div className="form-groups">
         {groups.map((group) => {
           const groupIssues = group.keys.reduce(
@@ -651,6 +686,10 @@ export function EntityForm({
                         </div>
                       )}
                       <FieldEditor
+                        entity={entity}
+                        artActions={artActions}
+                        fieldPath={[key]}
+                        entityRef={entity.id}
                         value={val}
                         rawSchema={propSchemas[key]?.raw}
                         resolvedSchema={propSchemas[key]?.resolved}
@@ -718,6 +757,10 @@ export function EntityForm({
                             </span>
                           ) : (
                             <FieldEditor
+                              entity={entity}
+                              artActions={artActions}
+                              fieldPath={[key]}
+                              entityRef={entity.id}
                               value={val}
                               rawSchema={propSchemas[key]?.raw}
                               resolvedSchema={propSchemas[key]?.resolved}
