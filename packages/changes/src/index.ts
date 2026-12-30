@@ -5,3 +5,4 @@ export * from "./reviews.js";
 export * from "./pending.js";
 export * from "./signing.js";
 export * from "./webhook.js";
+export * from "./deliveries.js";

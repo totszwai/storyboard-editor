@@ -1,7 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import "./changesPanel.css";
 import {
+  getUndeliveredParticipantIds,
+  isEditChangeItem,
+  isMoveChangeItem,
   isNoteChangeItem,
+  mergePendingChanges,
   type ChangeSetLogEntry,
   type EditChangeItem,
   type EntityDiffSummary,
@@ -98,17 +102,11 @@ export function ChangesPanel({
   const activeParticipant =
     participants.find((p) => p.id === activeParticipantId) ?? participants[0];
 
-  const allPendingMoves: MoveChangeItem[] = [
-    ...persistedPending.items.filter((i): i is MoveChangeItem => i.op === "move"),
-    ...unsavedPending.items.filter((i): i is MoveChangeItem => i.op === "move"),
-  ];
-  const allPendingNotes: EditChangeItem[] = [
-    ...persistedPending.items.filter(isNoteChangeItem),
-    ...unsavedPending.items.filter(isNoteChangeItem),
-  ];
-  const allReviewFlags = Array.from(
-    new Set([...persistedPending.reviewFlags, ...unsavedPending.reviewFlags]),
-  );
+  const combinedPending = mergePendingChanges(persistedPending, unsavedPending);
+  const allPendingEdits: EditChangeItem[] = combinedPending.items.filter(isEditChangeItem);
+  const allPendingMoves: MoveChangeItem[] = combinedPending.items.filter(isMoveChangeItem);
+  const allPendingNotes: EditChangeItem[] = combinedPending.items.filter(isNoteChangeItem);
+  const allReviewFlags = combinedPending.reviewFlags;
 
   function toggleNotify(id: string) {
     setSelectedNotifyIds((prev) =>
@@ -173,7 +171,7 @@ export function ChangesPanel({
   }
 
   const hasChangesToNotify =
-    diffs.length > 0 || allPendingMoves.length > 0 || allPendingNotes.length > 0;
+    allPendingEdits.length > 0 || allPendingMoves.length > 0 || allPendingNotes.length > 0;
 
   return (
     <div className="changes-view">
@@ -313,6 +311,27 @@ export function ChangesPanel({
               </div>
             ))}
           </div>
+
+          {allPendingEdits.length > 0 && (
+            <div className="pending-moves-box">
+              <h4>Pending Edits for Next Notify ({allPendingEdits.length})</h4>
+              {allPendingEdits.map((edit, idx) => (
+                <div key={`${edit.entity_id}-${edit.field_path}-${idx}`} className="change-row">
+                  <button
+                    type="button"
+                    className="id-chip"
+                    onClick={() => onSelectEntityId(edit.entity_id)}
+                  >
+                    {edit.entity_id}
+                  </button>
+                  <code className="change-field">{edit.field_path}:</code>
+                  <span className="change-detail">
+                    {formatVal(edit.before)} → {formatVal(edit.after)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {(allPendingMoves.length > 0 || allReviewFlags.length > 0) && (
             <div className="pending-moves-box">
@@ -497,35 +516,100 @@ export function ChangesPanel({
               <div className="changes-empty-inline">No sent change-sets logged yet.</div>
             ) : (
               <div className="changeset-log-list">
-                {changeSetLog.map((entry) => (
-                  <div key={entry.payload.id} className="changeset-log-row">
-                    <div>
-                      <strong>{entry.payload.id}</strong>
-                      <div className="muted-label">
-                        {entry.payload.changes.length} change(s) · notify:{" "}
-                        {(entry.payload.notify ?? ["fable"]).join(", ")}
+                {changeSetLog.map((entry) => {
+                  const targets =
+                    entry.payload.notify && entry.payload.notify.length > 0
+                      ? entry.payload.notify
+                      : ["fable"];
+                  const deliveryByParticipant = new Map(
+                    (entry.deliveries ?? []).map((d) => [d.participantId, d]),
+                  );
+                  const undeliveredIds = getUndeliveredParticipantIds(entry);
+                  const allDelivered = undeliveredIds.length === 0;
+                  const knownParticipantIds = new Set(participants.map((p) => p.id));
+                  const resendTargets = undeliveredIds.filter((id) => knownParticipantIds.has(id));
+                  const effectiveResendIds =
+                    resendTargets.length > 0 ? resendTargets : selectedNotifyIds;
+
+                  return (
+                    <div key={entry.payload.id} className="changeset-log-row">
+                      <div>
+                        <strong>{entry.payload.id}</strong>
+                        <div className="muted-label">
+                          {entry.payload.changes.length} change(s) · notify: {targets.join(", ")}
+                        </div>
+                        <div className="changeset-delivery-badges">
+                          {targets.map((targetId) => {
+                            const delivery = deliveryByParticipant.get(targetId);
+                            if (delivery?.status === "sent") {
+                              return (
+                                <span
+                                  key={targetId}
+                                  className="changeset-delivery-badge changeset-delivery-sent"
+                                >
+                                  {targetId}: Sent ({delivery.httpStatus ?? 200})
+                                </span>
+                              );
+                            }
+                            if (delivery?.status === "failed") {
+                              return (
+                                <span
+                                  key={targetId}
+                                  className="changeset-delivery-badge changeset-delivery-failed"
+                                  title={delivery.error}
+                                >
+                                  {targetId}: Failed
+                                </span>
+                              );
+                            }
+                            if (delivery?.status === "skipped") {
+                              return (
+                                <span
+                                  key={targetId}
+                                  className="changeset-delivery-badge changeset-delivery-pending"
+                                >
+                                  {targetId}: Skipped
+                                </span>
+                              );
+                            }
+                            return (
+                              <span
+                                key={targetId}
+                                className="changeset-delivery-badge changeset-delivery-pending"
+                              >
+                                {targetId}: Pending
+                              </span>
+                            );
+                          })}
+                        </div>
+                        {entry.payload.summary_note && (
+                          <div className="changeset-log-note">{entry.payload.summary_note}</div>
+                        )}
                       </div>
-                      {entry.payload.summary_note && (
-                        <div className="changeset-log-note">{entry.payload.summary_note}</div>
+                      {allDelivered ? (
+                        <span className="changeset-delivered-badge">Delivered</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          disabled={
+                            resendingId === entry.payload.id || effectiveResendIds.length === 0
+                          }
+                          onClick={async () => {
+                            setResendingId(entry.payload.id);
+                            try {
+                              await onResendChangeSet(entry, effectiveResendIds);
+                            } finally {
+                              setResendingId(null);
+                            }
+                          }}
+                        >
+                          {resendingId === entry.payload.id ? "Sending…" : "Resend"}
+                        </button>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-xs"
-                      disabled={resendingId === entry.payload.id || selectedNotifyIds.length === 0}
-                      onClick={async () => {
-                        setResendingId(entry.payload.id);
-                        try {
-                          await onResendChangeSet(entry, selectedNotifyIds);
-                        } finally {
-                          setResendingId(null);
-                        }
-                      }}
-                    >
-                      {resendingId === entry.payload.id ? "Sending…" : "Resend"}
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </details>

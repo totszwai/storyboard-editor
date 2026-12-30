@@ -269,6 +269,36 @@ export function applyNoteItemsToChangeSet(
   };
 }
 
+
+/**
+ * Builds a change-set solely from pending edits, moves, and note items recorded
+ * since the last Notify (never diffing unreviewed entities against an empty baseline).
+ */
+export function buildChangeSetFromPending(
+  pending: PendingChangesState,
+  options: BuildChangeSetOptions,
+  validator: (payload: ChangeSetPayload) => SchemaValidationIssue[] = validateChangeSet,
+): ChangeSetPayload {
+  const createdAt = options.createdAt ?? new Date().toISOString();
+  const nonNoteItems: ChangeItem[] = [];
+  const noteItems: EditChangeItem[] = [];
+
+  for (const item of pending.items) {
+    if (isNoteChangeItem(item)) {
+      noteItems.push(item);
+    } else {
+      nonNoteItems.push(item);
+    }
+  }
+
+  const basePayload = buildChangeSet(
+    { items: nonNoteItems, reviewFlags: pending.reviewFlags },
+    { ...options, createdAt },
+  );
+
+  return applyNoteItemsToChangeSet(basePayload, noteItems, validator).payload;
+}
+
 export function buildChangeSetFromDiffs(
   diffs: EntityDiffSummary[],
   pending: PendingChangesState,

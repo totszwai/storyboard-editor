@@ -103,3 +103,33 @@
 .sidebar-pane .diff-card,
 .sidebar-pane .panel-card,
 .sidebar-pane .pending-moves-box { padding: 8px 10px; }
+
+.changeset-delivery-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.changeset-delivery-badge {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.changeset-delivery-sent {
+  color: var(--ok, #4ec9b0);
+  border-color: color-mix(in srgb, var(--ok, #4ec9b0) 40%, var(--border));
+}
+.changeset-delivery-failed {
+  color: var(--danger, #f14c4c);
+  border-color: color-mix(in srgb, var(--danger, #f14c4c) 40%, var(--border));
+}
+.changeset-delivery-pending {
+  color: var(--muted);
+}
+.changeset-delivered-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ok, #4ec9b0);
+  white-space: nowrap;
+}
