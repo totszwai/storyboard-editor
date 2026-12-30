@@ -433,6 +433,13 @@ export function ChangesPanel({
                           ? "Skipped (no URL)"
                           : `Failed: ${res.error ?? "unknown error"}`}
                     </span>
+                    {res.status === "failed" && res.sentHeaders && (
+                      <span className="muted-label">
+                        {" "}
+                        [{res.sentHeaders.join(", ")}
+                        {res.bodyBytes !== undefined ? ` · ${res.bodyBytes} B` : ""}]
+                      </span>
+                    )}
                     {res.corsWarning && (
                       <span className="cors-hint"> (possibly blocked by browser CORS)</span>
                     )}

@@ -107,6 +107,8 @@ export interface WebhookDeliveryResult {
   httpStatus?: number;
   error?: string;
   corsWarning?: boolean;
+  sentHeaders?: string[];
+  bodyBytes?: number;
   sentAt: string;
 }
 

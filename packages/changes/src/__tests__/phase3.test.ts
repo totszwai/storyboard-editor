@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildChangeSetFromDiffs,
   buildWebhookHeaders,
+  postChangeSetToParticipant,
   CHANGE_SET_EVENT_HEADER,
   CHANGE_SET_EVENT_VALUE,
   CHANGE_SET_SIGNATURE_HEADER,
@@ -169,6 +170,77 @@ describe("Phase 3: reviews, diffs, change-sets, HMAC, and pending ops", () => {
     expect(
       await verifyHmacSha256Signature("wrong-secret", body, headers[CHANGE_SET_SIGNATURE_HEADER]),
     ).toBe(false);
+  });
+
+
+  it("sends Authorization: Bearer over HTTPS and records diagnostic metadata without leaking the secret", async () => {
+    const body = JSON.stringify({ id: "cs:20261229-002", summary_note: "café — soirée" });
+    const withBearer = await buildWebhookHeaders(body, "  Authorization: Bearer my-routine-key  ", {
+      includeBearer: true,
+    });
+    expect(withBearer.Authorization).toBe("Bearer my-routine-key");
+
+    const plainBearer = await buildWebhookHeaders(body, "Bearer my-routine-key", {
+      includeBearer: true,
+    });
+    expect(plainBearer.Authorization).toBe("Bearer my-routine-key");
+
+    const emptyBearer = await buildWebhookHeaders(body, "   ", { includeBearer: true });
+    expect(emptyBearer.Authorization).toBeUndefined();
+
+    const captured: { url: string; headers: Record<string, string>; body: string }[] = [];
+    const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      captured.push({
+        url: String(input),
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: String(init?.body ?? ""),
+      });
+      return new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 });
+    }) as typeof fetch;
+
+    const payload = {
+      id: "cs:20261229-002",
+      repo_slug: "epic-mech-adventure",
+      created_at: "2026-12-29T05:00:00.000Z",
+      author: "eric",
+      summary_note: "café — soirée",
+      changes: [],
+    };
+
+    const httpsRes = await postChangeSetToParticipant(
+      payload,
+      {
+        id: "fable",
+        name: "Fable",
+        webhookUrl: "https://api2.cursor.sh/automations/webhook/test",
+        secret: "secret-routine-key-value",
+        enabled: true,
+      },
+      { fetchImpl: mockFetch },
+    );
+    expect(captured[0].headers.Authorization).toBe("Bearer secret-routine-key-value");
+    expect(httpsRes.sentHeaders).toEqual([
+      CHANGE_SET_SIGNATURE_HEADER,
+      "X-Hub-Signature-256",
+      "Authorization",
+    ]);
+    expect(httpsRes.bodyBytes).toBe(new TextEncoder().encode(captured[0].body).byteLength);
+    expect(httpsRes.bodyBytes).toBeGreaterThan(captured[0].body.length);
+    expect(JSON.stringify(httpsRes)).not.toContain("secret-routine-key-value");
+
+    const httpRes = await postChangeSetToParticipant(
+      payload,
+      {
+        id: "local",
+        name: "Local",
+        webhookUrl: "http://127.0.0.1:9999/webhook",
+        secret: "secret-routine-key-value",
+        enabled: true,
+      },
+      { fetchImpl: mockFetch },
+    );
+    expect(captured[1].headers.Authorization).toBeUndefined();
+    expect(httpRes.sentHeaders).toEqual([CHANGE_SET_SIGNATURE_HEADER, "X-Hub-Signature-256"]);
   });
 
   it("advances per-participant cursors in reviews.json and validates against reviews.schema.json", () => {
