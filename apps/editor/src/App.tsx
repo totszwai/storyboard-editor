@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseEntityId } from "@storyboard-editor/schema";
 import {
   applyEntityEdit,
+  buildStubSheet,
   buildStoryOutline,
   indexStoryFiles,
   moveChapter,
@@ -36,6 +37,7 @@ import {
   recordEntityEdit,
   recordMove,
   recordNoteActivity,
+  recordCreatedSheet,
   REVIEWS_FILE_PATH,
   serializeChangeSetDeliveries,
   serializePendingChanges,
@@ -115,7 +117,11 @@ import { RawView } from "./features/raw-view/RawView.js";
 import { ProsePane } from "./features/prose-pane/ProsePane.js";
 import { ReferencesPanel } from "./features/references-panel/ReferencesPanel.js";
 import { ProblemsPanel } from "./features/problems-panel/ProblemsPanel.js";
-import { buildStubSheetFile } from "./features/problems-panel/problemsModel.js";
+import {
+  CreateEntryDialog,
+  type CreateEntryRequest,
+} from "./features/create-entry/CreateEntryDialog.js";
+import { findDuplicateEntry } from "./features/create-entry/createEntryModel.js";
 import { StatusBar } from "./features/status-bar/StatusBar.js";
 import { QuickOpenModal } from "./features/quick-open/QuickOpenModal.js";
 import { SceneBoard } from "./features/scene-board/SceneBoard.js";
@@ -272,6 +278,7 @@ export function App() {
   );
   const [problemsOpen, setProblemsOpen] = useState<boolean>(false);
   const [quickOpenVisible, setQuickOpenVisible] = useState<boolean>(false);
+  const [createEntryRequest, setCreateEntryRequest] = useState<CreateEntryRequest | null>(null);
 
   // Tabs & active view state
   const [tabs, setTabs] = useState<EditorTabItem[]>([]);
@@ -833,11 +840,17 @@ export function App() {
     }
   }
 
-  function handleCreateStubSheet(targetId: string) {
-    if (!files) return;
+  function handleCreateStubSheet(targetId: string, name?: string) {
+    if (!files || !index) return;
     const effectiveAuthor = author.trim() || "eric";
-    const stubFile = buildStubSheetFile(targetId, effectiveAuthor);
-    if (!stubFile) return;
+    const duplicate = findDuplicateEntry(targetId, index, files);
+    if (duplicate) {
+      setStatusMessage(duplicate);
+      return;
+    }
+    const built = buildStubSheet(targetId, effectiveAuthor, name ? { fields: { name } } : undefined);
+    if (!built) return;
+    const stubFile = built.file;
 
     pushSnapshot(files, dirtyPaths, pending);
     const nextFiles = mergeVirtualFiles(files, [stubFile]);
@@ -845,6 +858,14 @@ export function App() {
     nextDirty.add(stubFile.path);
     setFiles(nextFiles);
     setDirtyPaths(nextDirty);
+    setPending(
+      recordCreatedSheet(pending, {
+        entityId: String(built.data.id ?? targetId),
+        filePath: stubFile.path,
+        name: String(built.data.name ?? targetId),
+        author: effectiveAuthor,
+      }),
+    );
     setStatusMessage(`Created stub sheet ${stubFile.path}`);
 
     const nextIndex = indexStoryFiles(nextFiles);
@@ -1753,6 +1774,7 @@ export function App() {
                       onOpenBoard={openBoardTab}
                       onReorderBook={handleReorderBook}
                       onMoveChapter={handleMoveChapter}
+                      onCreateEntry={setCreateEntryRequest}
                     />
                   )}
                   {sidebarView === "search" && (
@@ -2130,6 +2152,7 @@ export function App() {
                         index={index}
                         onSelectKey={(key) => openEntityTab(key, false)}
                         onNavigateId={handleNavigateId}
+                        onCreateSheet={handleCreateStubSheet}
                       >
                         <NotesPanel
                           entity={selectedEntity}
@@ -2185,6 +2208,20 @@ export function App() {
             onOpenQuickOpen={() => setQuickOpenVisible(true)}
           />
         </>
+      )}
+
+      {createEntryRequest && index && files && (
+        <CreateEntryDialog
+          request={createEntryRequest}
+          index={index}
+          files={files}
+          author={author.trim() || "eric"}
+          onCreate={(targetId, name) => {
+            setCreateEntryRequest(null);
+            handleCreateStubSheet(targetId, name);
+          }}
+          onClose={() => setCreateEntryRequest(null)}
+        />
       )}
 
       {quickOpenVisible && index && (

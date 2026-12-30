@@ -98,6 +98,34 @@ export function recordEntityEdit(
   };
 }
 
+export interface RecordCreatedSheetParams {
+  entityId: string;
+  filePath: string;
+  name: string;
+  author: string;
+  timestamp?: string;
+}
+
+/** Records a newly created sheet as one edit item (field_path "created", before null). */
+export function recordCreatedSheet(
+  state: PendingChangesState,
+  params: RecordCreatedSheetParams,
+): PendingChangesState {
+  const item: EditChangeItem = {
+    op: "edit",
+    entity_id: params.entityId,
+    file_path: params.filePath,
+    base_revision: 0,
+    new_revision: 1,
+    field_path: "created",
+    before: null,
+    after: params.name,
+    author: params.author,
+    timestamp: params.timestamp ?? new Date().toISOString(),
+  };
+  return { items: [...state.items, item], reviewFlags: [...state.reviewFlags] };
+}
+
 export type NoteActivityAction = "create" | "reply" | "resolve" | "wontfix" | "reopen";
 
 export interface RecordNoteActivityParams {

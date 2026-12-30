@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { CreateEntryButton } from "../create-entry/CreateEntryDialog.js";
+import type { CreateEntryRequest } from "../create-entry/CreateEntryDialog.js";
 import type {
   OrderedBookNode,
   OrderedChapterNode,
@@ -34,6 +36,7 @@ export interface ExplorerSidebarProps {
     toActId: string | undefined,
     toIndex: number,
   ) => void;
+  onCreateEntry?: (request: CreateEntryRequest) => void;
 }
 
 type SectionId =
@@ -273,12 +276,14 @@ function SubSection({
   count,
   forceExpand,
   defaultCollapsed = false,
+  action,
   children,
 }: {
   title: string;
   count: number;
   forceExpand: boolean;
   defaultCollapsed?: boolean;
+  action?: React.ReactNode;
   children: () => React.ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
@@ -286,16 +291,19 @@ function SubSection({
 
   return (
     <div className="explorer-subsection">
-      <button
-        type="button"
-        className="explorer-subsection-header"
-        aria-expanded={isOpen}
-        onClick={() => setCollapsed((prev) => !prev)}
-      >
-        <span className="tree-caret">{isOpen ? "▾" : "▸"}</span>
-        <span className="explorer-subsection-title">{title}</span>
-        <span className="section-count">{count}</span>
-      </button>
+      <div className="explorer-subsection-row">
+        <button
+          type="button"
+          className="explorer-subsection-header"
+          aria-expanded={isOpen}
+          onClick={() => setCollapsed((prev) => !prev)}
+        >
+          <span className="tree-caret">{isOpen ? "▾" : "▸"}</span>
+          <span className="explorer-subsection-title">{title}</span>
+          <span className="section-count">{count}</span>
+        </button>
+        {action}
+      </div>
       {isOpen && <div className="explorer-subsection-body">{children()}</div>}
     </div>
   );
@@ -591,6 +599,7 @@ export function ExplorerSidebar({
   onOpenBoard,
   onReorderBook,
   onMoveChapter,
+  onCreateEntry,
 }: ExplorerSidebarProps) {
   const [expanded, setExpanded] = useState<Record<SectionId, boolean>>(loadExpandedSections);
   const [filters, setFilters] = useState<Record<SectionId, string>>({
@@ -870,6 +879,14 @@ export function ExplorerSidebar({
           filterValue={filters.characters}
           onToggle={toggleSection}
           onFilterChange={updateFilter}
+          extraAction={
+            onCreateEntry && (
+              <CreateEntryButton
+                label="character"
+                onClick={() => onCreateEntry({ label: "character", prefixes: ["char"] })}
+              />
+            )
+          }
         >
           {() =>
             filteredCharGroups.length === 0 ? (
@@ -922,6 +939,14 @@ export function ExplorerSidebar({
                   title="Locations"
                   count={filteredLocations.length}
                   forceExpand={force && filteredLocations.length > 0}
+                  action={
+                    onCreateEntry && (
+                      <CreateEntryButton
+                        label="location"
+                        onClick={() => onCreateEntry({ label: "location", prefixes: ["loc"] })}
+                      />
+                    )
+                  }
                 >
                   {() =>
                     filteredLocations.length === 0 ? (
@@ -947,6 +972,14 @@ export function ExplorerSidebar({
                   title="Factions"
                   count={filteredFactions.length}
                   forceExpand={force && filteredFactions.length > 0}
+                  action={
+                    onCreateEntry && (
+                      <CreateEntryButton
+                        label="faction"
+                        onClick={() => onCreateEntry({ label: "faction", prefixes: ["faction"] })}
+                      />
+                    )
+                  }
                 >
                   {() =>
                     filteredFactions.length === 0 ? (
@@ -972,6 +1005,16 @@ export function ExplorerSidebar({
                   title="Tech & Props"
                   count={filteredTech.length}
                   forceExpand={force && filteredTech.length > 0}
+                  action={
+                    onCreateEntry && (
+                      <CreateEntryButton
+                        label="mech or prop"
+                        onClick={() =>
+                          onCreateEntry({ label: "mech or prop", prefixes: ["mech", "prop"] })
+                        }
+                      />
+                    )
+                  }
                 >
                   {() =>
                     filteredTech.length === 0 ? (
