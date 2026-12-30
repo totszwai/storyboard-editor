@@ -109,6 +109,7 @@ import { SearchSidebar } from "./features/search-sidebar/SearchSidebar.js";
 import { SettingsSidebar } from "./features/settings-sidebar/SettingsSidebar.js";
 import { currentZoomFactor, loadTextSize, useTextSizeEffects } from "./features/text-size/textSize.js";
 import { EditorTabs, type EditorTabItem } from "./features/editor-tabs/EditorTabs.js";
+import { ReviewTab } from "./features/review-tab/ReviewTab.js";
 import { EntityForm } from "./features/entity-form/EntityForm.js";
 import { RawView } from "./features/raw-view/RawView.js";
 import { ProsePane } from "./features/prose-pane/ProsePane.js";
@@ -611,6 +612,15 @@ export function App() {
     setTabs((prev) => {
       if (prev.some((t) => t.id === tabId)) return prev;
       return [...prev, { id: tabId, kind: "board", title: "Scene Board", pinned: true }];
+    });
+    setActiveTabId(tabId);
+  }, []);
+
+  const openReviewTab = useCallback(() => {
+    const tabId = "review:unreviewed";
+    setTabs((prev) => {
+      if (prev.some((t) => t.id === tabId)) return prev;
+      return [...prev, { id: tabId, kind: "review", title: "Review", pinned: true }];
     });
     setActiveTabId(tabId);
   }, []);
@@ -1803,11 +1813,11 @@ export function App() {
                           hasUnsavedEdits={dirtyPaths.size > 0}
                           onSelectEntityId={handleNavigateId}
                           onDiscardUnsaved={handleDiscardAll}
-                          onMarkReviewed={handleMarkReviewed}
                           onNotifyUpdate={handleNotifyUpdate}
                           onResendChangeSet={handleResendChangeSet}
                           onCommit={handleCommit}
                           onOpenParticipants={() => setSidebarView("settings")}
+                          onOpenReview={openReviewTab}
                         />
                       </div>
                     </div>
@@ -1851,7 +1861,20 @@ export function App() {
                     onCloseTab={closeTab}
                   />
 
-                  {activeTab?.kind === "board" ? (
+                  {activeTab?.kind === "review" ? (
+                    <div className="editor-content">
+                      <ReviewTab
+                        participants={participants}
+                        activeParticipantId={activeParticipantId}
+                        onChangeActiveParticipant={setActiveParticipantId}
+                        diffs={diffs}
+                        loadingDiffs={loadingDiffs}
+                        canWriteRepo={canWriteRepo}
+                        onSelectEntityId={handleNavigateId}
+                        onMarkReviewed={handleMarkReviewed}
+                      />
+                    </div>
+                  ) : activeTab?.kind === "board" ? (
                     <div className="editor-content">
                       <SceneBoard
                         outline={outline}
