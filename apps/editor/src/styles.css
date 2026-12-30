@@ -2585,3 +2585,37 @@ html, body, #root {
   white-space: nowrap;
   color: var(--muted);
 }
+
+/* Prose pane: the prose box fills the pane and scrolls internally, so the read-aloud bar never scrolls away. */
+.pane-scroll.prose-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.prose-pane > :not(.prose-layout) {
+  flex-shrink: 0;
+}
+
+.prose-pane > .prose-layout {
+  flex: 1 1 0;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.prose-pane .prose-layout > .prose-textarea,
+.prose-pane .prose-layout > .prose-highlighted {
+  min-height: 0;
+  max-width: none;
+  overflow: auto;
+}
+
+.prose-pane .prose-margin-strip {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.prose-pane .prose-highlighted:focus {
+  outline: none;
+}
