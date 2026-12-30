@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import type { StoryEntity, StoryIndex } from "@storyboard-editor/repo";
+import { canCreateStubSheet, type StoryEntity, type StoryIndex } from "@storyboard-editor/repo";
 
 export interface ReferencesPanelProps {
   entity: StoryEntity;
   index: StoryIndex;
   onNavigateId: (typedId: string) => void;
   onSelectKey: (entityKey: string) => void;
+  onCreateSheet?: (targetId: string) => void;
   children?: ReactNode;
 }
 
@@ -14,6 +15,7 @@ export function ReferencesPanel({
   index,
   onNavigateId,
   onSelectKey,
+  onCreateSheet,
   children,
 }: ReferencesPanelProps) {
   const outgoing = index.forwardRefs.get(entity.key) ?? [];
@@ -35,13 +37,16 @@ export function ReferencesPanel({
             {uniqueOutgoing.map((edge) => {
               const exists =
                 index.entitiesById.has(edge.toBaseId) || index.subEntityOwners.has(edge.toBaseId);
+              const canCreate =
+                !exists && Boolean(onCreateSheet) && canCreateStubSheet(edge.toBaseId);
               return (
                 <button
                   key={edge.toRaw}
                   type="button"
                   className={`chip ${exists ? "" : "dangling"}`}
                   onClick={() => onNavigateId(edge.toRaw)}
-                  title={edge.fieldPath}
+                  onDoubleClick={canCreate ? () => onCreateSheet?.(edge.toBaseId) : undefined}
+                  title={canCreate ? `${edge.fieldPath} — double-click to create this sheet` : edge.fieldPath}
                 >
                   {edge.toRaw}
                 </button>

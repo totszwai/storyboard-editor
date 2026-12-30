@@ -202,10 +202,16 @@ export function ChangesPanel({
                   >
                     {edit.entity_id}
                   </button>
-                  <code className="change-field">{edit.field_path}:</code>
-                  <span className="change-detail">
-                    {formatVal(edit.before)} → {formatVal(edit.after)}
-                  </span>
+                  {edit.field_path === "created" ? (
+                    <span className="change-detail">created “{String(edit.after)}”</span>
+                  ) : (
+                    <>
+                      <code className="change-field">{edit.field_path}:</code>
+                      <span className="change-detail">
+                        {formatVal(edit.before)} → {formatVal(edit.after)}
+                      </span>
+                    </>
+                  )}
                 </div>
               ))}
             </div>
