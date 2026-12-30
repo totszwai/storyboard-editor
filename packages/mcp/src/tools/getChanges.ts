@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
   computeEntityDiff,
+  assignReviewKeys,
   getParticipantCursor,
   type EntityDiffSummary,
   type ReviewEntitySnapshot,
@@ -32,16 +33,33 @@ export function registerGetChangesTool(server: McpServer, ctx: StoryRepoContext)
       const pending = ctx.loadPending();
       const hasGit = await isGitRepo(ctx.repoRoot);
 
+      const allEntities = Array.from(index.entitiesByKey.values()).filter((entity) => entity.id);
       const targets = entity_id
-        ? (() => {
-            const found = index.entitiesById.get(entity_id);
-            return found ? [found] : null;
-          })()
-        : Array.from(index.entitiesById.values());
+        ? allEntities.filter((entity) => entity.id === entity_id)
+        : allEntities;
 
-      if (targets === null) {
+      if (entity_id && targets.length === 0) {
         return errJson(`Entity "${entity_id}" not found.`, { code: "NOT_FOUND", id: entity_id });
       }
+
+      const snapshots: ReviewEntitySnapshot[] = allEntities.map((entity) => {
+        const legacy =
+          typeof entity.data.last_reviewed_revision === "number"
+            ? entity.data.last_reviewed_revision
+            : undefined;
+        return {
+          id: entity.id,
+          kind: entity.kind,
+          title: entity.title,
+          path: entity.path,
+          revision: getEntityRevision(entity),
+          data: entity.data,
+          body: entity.body,
+          ...(legacy !== undefined ? { legacyLastReviewedRevision: legacy } : {}),
+        };
+      });
+      assignReviewKeys(snapshots);
+      const reviewKeysByPath = new Map(snapshots.map((snapshot) => [snapshot.path, snapshot.reviewKey]));
 
       const diffs: EntityDiffSummary[] = [];
       for (const entity of targets) {
@@ -58,6 +76,7 @@ export function registerGetChangesTool(server: McpServer, ctx: StoryRepoContext)
           revision: currentRev,
           data: entity.data,
           body: entity.body,
+          reviewKey: reviewKeysByPath.get(entity.path),
           ...(legacy !== undefined ? { legacyLastReviewedRevision: legacy } : {}),
         };
         const cursor = getParticipantCursor(reviews, agentId, snapshot);

@@ -24,6 +24,7 @@ import {
   computeEntityDiff,
   createEmptyPendingChanges,
   DELIVERIES_FILE_PATH,
+  assignReviewKeys,
   findUnreviewedEntities,
   isNoteChangeItem,
   markEntitiesReviewed,
@@ -212,6 +213,7 @@ function toReviewSnapshots(index: StoryIndex): ReviewEntitySnapshot[] {
       ...(legacy !== undefined ? { legacyLastReviewedRevision: legacy } : {}),
     });
   }
+  assignReviewKeys(list);
   return list;
 }
 
@@ -671,7 +673,7 @@ export function App() {
               baseline = await getEntityBaselineFromGit(rootPath, entity.path, cursorRevision);
             }
             if (!baseline) {
-              baseline = getSnapshotBaseline(repoName, entity.id, cursorRevision);
+              baseline = getSnapshotBaseline(repoName, entity, cursorRevision);
             }
           }
           return computeEntityDiff(entity, cursorRevision, baseline);
@@ -1423,13 +1425,13 @@ export function App() {
   async function handleMarkReviewed(participantId: string, entityIds: string[]) {
     if (!files || !folderHandle || folderHandle.mode === "readonly") return;
     const idSet = new Set(entityIds);
-    const targets = entitySnapshots.filter((e) => idSet.has(e.id));
+    const targets = entitySnapshots.filter((e) => idSet.has(e.reviewKey ?? e.id));
     if (targets.length === 0) return;
 
     const nextReviews = markEntitiesReviewed(
       reviewsMap,
       participantId,
-      targets.map((t) => ({ id: t.id, revision: t.revision })),
+      targets.map((t) => ({ id: t.id, reviewKey: t.reviewKey, revision: t.revision })),
     );
     const schemaErrors = validateReviewsMap(nextReviews);
     if (schemaErrors.length > 0) {

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { markEntitiesReviewed, validateReviewsMap } from "@storyboard-editor/changes";
+import { assignReviewKeys, markEntitiesReviewed, validateReviewsMap, type ReviewEntitySnapshot } from "@storyboard-editor/changes";
 import type { StoryRepoContext } from "../context.js";
 import { errJson, getEntityRevision, okJson } from "./helpers.js";
 
@@ -24,26 +24,33 @@ export function registerMarkReviewedTool(server: McpServer, ctx: StoryRepoContex
 
       const index = ctx.loadIndex();
       const missing: string[] = [];
-      const targets: { id: string; revision: number }[] = [];
+      const entities: ReviewEntitySnapshot[] = Array.from(index.entitiesByKey.values())
+        .filter((entity) => entity.id)
+        .map((entity) => ({
+          id: entity.id,
+          kind: entity.kind,
+          title: entity.title,
+          path: entity.path,
+          revision: getEntityRevision(entity),
+          data: entity.data,
+          body: entity.body,
+        }));
+      assignReviewKeys(entities);
 
+      let targets = entities;
       if (entity_ids && entity_ids.length > 0) {
+        targets = [];
         for (const id of entity_ids) {
-          const entity = index.entitiesById.get(id);
-          if (!entity) {
-            missing.push(id);
-          } else {
-            targets.push({ id: entity.id, revision: getEntityRevision(entity) });
-          }
+          // A series id also selects series-scoped files (art manifest, audio bible) that reuse it.
+          const matches = entities.filter((entity) => entity.id === id || entity.reviewKey === id);
+          if (matches.length === 0) missing.push(id);
+          targets.push(...matches.filter((match) => !targets.includes(match)));
         }
         if (missing.length > 0) {
           return errJson(`Unknown entity ID(s): ${missing.join(", ")}`, {
             code: "NOT_FOUND",
             missing,
           });
-        }
-      } else {
-        for (const entity of index.entitiesById.values()) {
-          targets.push({ id: entity.id, revision: getEntityRevision(entity) });
         }
       }
 

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { findUnreviewedEntities, type ReviewEntitySnapshot } from "@storyboard-editor/changes";
+import { assignReviewKeys, findUnreviewedEntities, type ReviewEntitySnapshot } from "@storyboard-editor/changes";
 import type { StoryRepoContext } from "../context.js";
 import { getEntityRevision, okJson } from "./helpers.js";
 
@@ -18,7 +18,7 @@ export function registerListUnreviewedTool(server: McpServer, ctx: StoryRepoCont
       const index = ctx.loadIndex();
       const reviews = ctx.loadReviews();
       const snapshots: ReviewEntitySnapshot[] = [];
-      for (const entity of index.entitiesById.values()) {
+      for (const entity of index.entitiesByKey.values()) {
         const legacy =
           typeof entity.data.last_reviewed_revision === "number"
             ? entity.data.last_reviewed_revision
@@ -35,6 +35,7 @@ export function registerListUnreviewedTool(server: McpServer, ctx: StoryRepoCont
         });
       }
 
+      assignReviewKeys(snapshots);
       const unreviewed = findUnreviewedEntities(snapshots, reviews, agent.trim());
       unreviewed.sort((a, b) => a.entity.id.localeCompare(b.entity.id));
 
@@ -43,6 +44,7 @@ export function registerListUnreviewedTool(server: McpServer, ctx: StoryRepoCont
         count: unreviewed.length,
         entities: unreviewed.map((item) => ({
           id: item.entity.id,
+          review_key: item.entity.reviewKey ?? item.entity.id,
           kind: item.entity.kind,
           title: item.entity.title,
           file_path: item.entity.path,

@@ -38,12 +38,34 @@ export function parseReviewsMap(raw: unknown): ReviewsMap {
   return result;
 }
 
+/**
+ * Series-scoped files (art manifest, audio bible, ...) reuse the series id, but each file has its
+ * own revision counter, so they need their own review cursor. The series file keeps the plain id,
+ * so existing reviews.json entries keep working. Other files get a schema-valid key such as
+ * "diff:art-manifest-vesper".
+ */
+export function assignReviewKeys(entities: ReviewEntitySnapshot[]): void {
+  const idCounts = new Map<string, number>();
+  for (const entity of entities) idCounts.set(entity.id, (idCounts.get(entity.id) ?? 0) + 1);
+  for (const entity of entities) {
+    const sharesId = (idCounts.get(entity.id) ?? 0) > 1;
+    entity.reviewKey =
+      sharesId && entity.kind !== "series"
+        ? `diff:${entity.kind}-${entity.id.slice(entity.id.indexOf(":") + 1)}`
+        : entity.id;
+  }
+}
+
+function cursorKey(entity: Pick<ReviewEntitySnapshot, "id" | "reviewKey">): string {
+  return entity.reviewKey ?? entity.id;
+}
+
 export function getParticipantCursor(
   reviews: ReviewsMap,
   participantId: string,
-  entity: Pick<ReviewEntitySnapshot, "id" | "legacyLastReviewedRevision">,
+  entity: Pick<ReviewEntitySnapshot, "id" | "reviewKey" | "legacyLastReviewedRevision">,
 ): { revision: number; source: "reviews.json" | "legacy" | "none" } {
-  const cursor = reviews[participantId]?.[entity.id];
+  const cursor = reviews[participantId]?.[cursorKey(entity)];
   if (cursor && typeof cursor.last_reviewed_revision === "number") {
     return { revision: cursor.last_reviewed_revision, source: "reviews.json" };
   }
@@ -81,7 +103,7 @@ export function findUnreviewedEntities(
 export function markEntitiesReviewed(
   reviews: ReviewsMap,
   participantId: string,
-  entities: { id: string; revision: number }[],
+  entities: { id: string; reviewKey?: string; revision: number }[],
   reviewedAt?: string,
 ): ReviewsMap {
   const timestamp = reviewedAt ?? new Date().toISOString();
@@ -91,7 +113,7 @@ export function markEntitiesReviewed(
   for (const entity of entities) {
     if (!entity.id) continue;
     const rev = Math.max(0, Math.floor(entity.revision));
-    agentCursors[entity.id] = {
+    agentCursors[cursorKey(entity)] = {
       last_reviewed_revision: rev,
       last_reviewed_at: timestamp,
     };
