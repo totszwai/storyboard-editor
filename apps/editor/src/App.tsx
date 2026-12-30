@@ -1201,6 +1201,7 @@ export function App() {
     setFiles(nextFiles);
     setDirtyPaths(nextDirty);
     setPending(nextPending);
+    if (status === "resolved") noteReadState.setExpanded(note.id, false);
     setStatusMessage(`Marked ${note.id} as ${status}.`);
   }
 
@@ -1261,6 +1262,7 @@ export function App() {
     setFiles(nextFiles);
     setDirtyPaths(nextDirty);
     setPending(nextPending);
+    noteReadState.setExpanded(current.id, false);
     setStatusMessage("Accepted " + current.id + " (suggested by " + current.author + ").");
   }
 
@@ -1305,6 +1307,7 @@ export function App() {
     setFiles(nextFiles);
     setDirtyPaths(nextDirty);
     setPending(nextPending);
+    noteReadState.setExpanded(current.id, false);
     setStatusMessage("Rejected " + current.id + ".");
   }
 

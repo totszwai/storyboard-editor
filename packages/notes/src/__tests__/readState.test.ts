@@ -65,12 +65,24 @@ describe("note read state", () => {
     expect(isNoteReadBy(other.note, "eric")).toBe(false);
   });
 
-  it("collapses read notes unless expanded", () => {
+  it("collapses read and resolved notes unless expanded", () => {
     const note = makeNote(["eric"]);
     expect(shouldCollapseNote(note, "eric", false)).toBe(true);
     expect(shouldCollapseNote(note, "eric", true)).toBe(false);
     expect(shouldCollapseNote(note, "fable", false)).toBe(false);
     expect(shouldCollapseNote(makeNote(), "eric", false)).toBe(false);
+
+    const resolved: NoteEntity = { ...makeNote(), status: "resolved" };
+    expect(shouldCollapseNote(resolved, "eric", false)).toBe(true);
+    expect(shouldCollapseNote(resolved, "fable", false)).toBe(true);
+    expect(shouldCollapseNote(resolved, "eric", true)).toBe(false);
+    const rejected: NoteEntity = {
+      ...resolved,
+      kind: "suggestion",
+      data: { ...resolved.data, resolution: "rejected" },
+    };
+    expect(shouldCollapseNote(rejected, "eric", false)).toBe(true);
+    expect(shouldCollapseNote({ ...resolved, status: "open" }, "eric", false)).toBe(false);
   });
 
   it("previews the first few words", () => {

@@ -8,6 +8,7 @@ import {
 } from "@storyboard-editor/repo";
 import { evaluateSuggestion, type NoteAnchorResolution } from "@storyboard-editor/notes";
 import { SuggestionCard } from "./SuggestionCard.js";
+import { CollapsedNoteLine, useExpandedReadNotes } from "../notes-panel/NoteReadControls.js";
 import {
   buildCastHints,
   DEFAULT_TTS_SETTINGS,
@@ -122,6 +123,7 @@ function ProseMarginStrip({
   resolutions?: Map<string, NoteAnchorResolution>;
   onSelectNote?: (noteId: string) => void;
 }) {
+  const { expandedIds, setExpanded } = useExpandedReadNotes();
   if (proseNotes.length === 0) return null;
   return (
     <div className="prose-margin-strip">
@@ -136,6 +138,17 @@ function ProseMarginStrip({
         );
         const quote = bodyAnchor?.anchor.quote ?? rawAnchor?.quote;
         const isOrphaned = bodyAnchor?.status === "orphaned";
+
+        if (note.status === "resolved" && !expandedIds.has(note.id)) {
+          return (
+            <div
+              key={note.id}
+              className={`prose-margin-card note-card-collapsed ${isOrphaned ? "prose-margin-orphaned" : ""}`}
+            >
+              <CollapsedNoteLine note={note} onSetExpanded={setExpanded} />
+            </div>
+          );
+        }
 
         return (
           <button
