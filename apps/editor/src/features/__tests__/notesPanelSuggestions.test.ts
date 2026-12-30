@@ -43,6 +43,7 @@ function props(prose = "There, no mop would ever lift it.", note = suggestion): 
     resolutions: new Map(),
     author: "eric",
     onClearDraftTarget: noop,
+    read: { reader: "eric", expandedIds: new Set<string>(), onSetExpanded: noop, onSetNoteRead: noop },
     onCreateNote: noop,
     onReplyNote: noop,
     onSetNoteStatus: noop,

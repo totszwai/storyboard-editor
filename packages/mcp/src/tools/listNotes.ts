@@ -37,6 +37,7 @@ export function registerListNotesTool(server: McpServer, ctx: StoryRepoContext):
             ? { resolved_by_change_set: note.resolved_by_change_set }
             : {}),
           body: note.body.trim(),
+          ...(Array.isArray(note.data.read_by) ? { read_by: note.data.read_by } : {}),
           ...(note.kind === "suggestion"
             ? {
                 proposed_text: note.data.proposed_text,

@@ -1,5 +1,6 @@
 import type { NoteAnchor, NoteEntity, NoteReply, VirtualFile } from "@storyboard-editor/repo";
 import { serializeNoteFile, validateNoteFrontmatter } from "./io.js";
+import { clearReadByExcept } from "./readState.js";
 import { buildNoteSlug, noteFilePathFromSlug, noteIdFromSlug } from "./slug.js";
 import type {
   CreateNoteInput,
@@ -98,10 +99,13 @@ export function replyToNote(note: NoteEntity, input: ReplyNoteInput): NoteMutati
     body: trimmedBody,
   };
   const nextReplies = [...note.replies, reply];
-  const nextData: Record<string, unknown> = {
-    ...note.data,
-    replies: nextReplies,
-  };
+  const nextData = clearReadByExcept(
+    {
+      ...note.data,
+      replies: nextReplies,
+    },
+    reply.author,
+  );
   assertValidNoteData(nextData);
 
   const file = serializeNoteFile(note, nextData);

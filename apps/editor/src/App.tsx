@@ -60,6 +60,9 @@ import {
   resolveNoteAnchors,
   setNoteStatus,
   updateNoteAnchorPath,
+  clearReadByForEditedNoteBodies,
+  markNoteRead,
+  markNoteUnread,
   type NoteAnchorResolution,
   type NoteKind,
   type NoteStatus,
@@ -114,6 +117,7 @@ import { SceneBoard } from "./features/scene-board/SceneBoard.js";
 import { ChangesPanel } from "./features/changes-panel/ChangesPanel.js";
 import { NotesPanel, type NoteDraftTarget } from "./features/notes-panel/NotesPanel.js";
 import { NotesInbox } from "./features/notes-inbox/NotesInbox.js";
+import { useExpandedReadNotes, type NoteReadProps } from "./features/notes-panel/NoteReadControls.js";
 
 type EditorSubView = "split" | "prose" | "form" | "raw";
 
@@ -391,6 +395,30 @@ export function App() {
     () => (files ? indexStoryFiles(files) : null),
     [files],
   );
+  const previousNoteFilesRef = useRef<VirtualFile[] | null>(null);
+  useEffect(() => {
+    if (!files) {
+      previousNoteFilesRef.current = null;
+      return;
+    }
+    const previous = previousNoteFilesRef.current;
+    previousNoteFilesRef.current = files;
+    if (!previous) return;
+    const updates = clearReadByForEditedNoteBodies(previous, files);
+    if (updates.length === 0) return;
+    previousNoteFilesRef.current = mergeVirtualFiles(files, updates);
+    setFiles(previousNoteFilesRef.current);
+    setDirtyPaths((prev) => new Set([...prev, ...updates.map((file) => file.path)]));
+  }, [files]);
+
+  const noteReadState = useExpandedReadNotes();
+  const noteReadProps: NoteReadProps = {
+    reader: author.trim() || "eric",
+    expandedIds: noteReadState.expandedIds,
+    onSetExpanded: noteReadState.setExpanded,
+    onSetNoteRead: handleSetNoteRead,
+  };
+
   const outline = useMemo(() => (index ? buildStoryOutline(index) : null), [index]);
   const issues = useMemo(() => (index ? validateStoryIndex(index) : []), [index]);
 
@@ -636,6 +664,7 @@ export function App() {
   }
 
   function applyLoadedFolder(loaded: LoadedFolder | null) {
+    previousNoteFilesRef.current = null;
     if (!loaded) return;
     folderOpenedRef.current = true;
     setLastFolder(null);
@@ -1279,6 +1308,29 @@ export function App() {
     setStatusMessage("Rejected " + current.id + ".");
   }
 
+  function applyNoteFiles(updates: VirtualFile[], message: string) {
+    if (!files || updates.length === 0) return;
+    pushSnapshot(files, dirtyPaths, pending);
+    setFiles(mergeVirtualFiles(files, updates));
+    setDirtyPaths((prev) => new Set([...prev, ...updates.map((file) => file.path)]));
+    setStatusMessage(message);
+  }
+
+  function handleSetNoteRead(note: NoteEntity, read: boolean) {
+    const reader = author.trim() || "eric";
+    const res = read ? markNoteRead(note, reader) : markNoteUnread(note, reader);
+    if (res) applyNoteFiles([res.file], "Marked " + note.id + (read ? " read" : " unread") + " for " + reader + ".");
+  }
+
+  function handleMarkNotesRead(notes: NoteEntity[]) {
+    const reader = author.trim() || "eric";
+    const updates = notes.flatMap((note) => {
+      const res = markNoteRead(note, reader);
+      return res ? [res.file] : [];
+    });
+    applyNoteFiles(updates, "Marked " + updates.length + " note(s) read for " + reader + ".");
+  }
+
   function handleUpdateAnchorPath(note: NoteEntity, anchorIndex: number, nextFieldPath: string) {
     if (!files) return;
     pushSnapshot(files, dirtyPaths, pending);
@@ -1669,6 +1721,8 @@ export function App() {
                           onUpdateAnchorPath={handleUpdateAnchorPath}
                           onAcceptSuggestion={handleAcceptSuggestion}
                           onRejectSuggestion={handleRejectSuggestion}
+                          read={noteReadProps}
+                          onMarkNotesRead={handleMarkNotesRead}
                         />
                       </div>
                     </div>
@@ -2018,6 +2072,7 @@ export function App() {
                           onUpdateAnchorPath={handleUpdateAnchorPath}
                           onAcceptSuggestion={handleAcceptSuggestion}
                           onRejectSuggestion={handleRejectSuggestion}
+                          read={noteReadProps}
                         />
                       </ReferencesPanel>
                     ) : (

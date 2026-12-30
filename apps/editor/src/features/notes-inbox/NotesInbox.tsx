@@ -1,5 +1,13 @@
 import { useMemo, useState } from "react";
+import { isNoteReadBy } from "@storyboard-editor/notes";
 import { NoteReplyInput } from "../notes-panel/NoteReplyInput.js";
+import {
+  CollapsedNoteLine,
+  NoteReadButton,
+  shouldCollapseNote,
+
+  type NoteReadProps,
+} from "../notes-panel/NoteReadControls.js";
 import type { NoteEntity, StoryIndex } from "@storyboard-editor/repo";
 import { SuggestionCard } from "../prose-pane/SuggestionCard.js";
 import {
@@ -19,6 +27,8 @@ export interface NotesInboxProps {
   onUpdateAnchorPath: (note: NoteEntity, anchorIndex: number, nextFieldPath: string) => void;
   onAcceptSuggestion?: (note: NoteEntity) => void;
   onRejectSuggestion?: (note: NoteEntity, reply?: string) => void;
+  read: NoteReadProps;
+  onMarkNotesRead: (notes: NoteEntity[]) => void;
 }
 
 function formatShortTime(iso: string): string {
@@ -36,8 +46,11 @@ export function NotesInbox({
   onUpdateAnchorPath,
   onAcceptSuggestion,
   onRejectSuggestion,
+  read,
+  onMarkNotesRead,
 }: NotesInboxProps) {
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("open");
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [authorFilter, setAuthorFilter] = useState<string>("all");
@@ -95,10 +108,11 @@ export function NotesInbox({
         if (entityFilter !== "all" && !note.anchors.some((a) => a.entity_id === entityFilter)) {
           return false;
         }
+        if (unreadOnly && isNoteReadBy(note, read.reader)) return false;
         return true;
       })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
-  }, [index.notes, resolutions, statusFilter, kindFilter, authorFilter, entityFilter, showSuggestions]);
+  }, [index.notes, resolutions, statusFilter, kindFilter, authorFilter, entityFilter, showSuggestions, unreadOnly, read.reader]);
 
   function handleSubmitReply(note: NoteEntity) {
     const text = (replyDrafts[note.id] ?? "").trim();
@@ -173,6 +187,23 @@ export function NotesInbox({
           </select>
         </label>
 
+        <button
+          type="button"
+          className={"btn btn-xs" + (unreadOnly ? " btn-active" : "")}
+          aria-pressed={unreadOnly}
+          onClick={() => setUnreadOnly((prev) => !prev)}
+        >
+          Unread ({index.notes.filter((note) => !isNoteReadBy(note, read.reader)).length})
+        </button>
+        <button
+          type="button"
+          className="btn btn-xs"
+          disabled={!filteredNotes.some((note) => !isNoteReadBy(note, read.reader))}
+          onClick={() => onMarkNotesRead(filteredNotes.filter((note) => !isNoteReadBy(note, read.reader)))}
+        >
+          Mark all read
+        </button>
+
         {latestChangeSetId && (
           <label className="note-cs-toggle" style={{ marginLeft: "auto" }}>
             <input
@@ -215,6 +246,13 @@ export function NotesInbox({
           filteredNotes.map((note) => {
             const resolution = resolutions.get(note.id);
             const isOrphaned = resolution?.isOrphaned ?? false;
+            if (shouldCollapseNote(note, read.reader, read.expandedIds.has(note.id))) {
+              return (
+                <div key={note.id} className="note-card note-card-collapsed">
+                  <CollapsedNoteLine note={note} onSetExpanded={read.onSetExpanded} />
+                </div>
+              );
+            }
 
             return (
               <div
@@ -336,6 +374,7 @@ export function NotesInbox({
                   >
                     Reply
                   </button>
+                  <NoteReadButton note={note} {...read} />
                   {note.status !== "resolved" && (
                     <button
                       type="button"
