@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import type { ValidationIssue } from "@storyboard-editor/repo";
 import { groupProblems } from "./problemsModel.js";
+import { NetworkLogPanel, useNetworkLog } from "../network-log/NetworkLogPanel.js";
+import { countFailedRequests } from "../network-log/networkLog.js";
 
 export interface ProblemsPanelProps {
   issues: ValidationIssue[];
@@ -9,7 +11,7 @@ export interface ProblemsPanelProps {
   onClose: () => void;
 }
 
-type ProblemsTab = "all" | "missing" | "files";
+type ProblemsTab = "all" | "missing" | "files" | "network";
 
 export function ProblemsPanel({
   issues,
@@ -22,6 +24,8 @@ export function ProblemsPanel({
   const [expandedFiles, setExpandedFiles] = useState<Set<string>>(() => new Set());
 
   const grouped = useMemo(() => groupProblems(issues), [issues]);
+  const failedRequests = countFailedRequests(useNetworkLog());
+  const showNetwork = tab === "network";
 
   function toggleTarget(targetId: string) {
     setExpandedTargets((prev) => {
@@ -69,6 +73,14 @@ export function ProblemsPanel({
           >
             By File ({grouped.fileGroups.length})
           </button>
+          <button
+            type="button"
+            className={`problems-tab ${showNetwork ? "active" : ""}`}
+            onClick={() => setTab("network")}
+          >
+            Network
+            {failedRequests > 0 && <span className="network-tab-badge">{failedRequests}</span>}
+          </button>
         </div>
         <div className="problems-header-right">
           <span className={`badge ${grouped.totalErrors > 0 ? "badge-error" : "badge-ok"}`}>
@@ -89,6 +101,9 @@ export function ProblemsPanel({
         </div>
       </div>
 
+      {showNetwork ? (
+        <NetworkLogPanel />
+      ) : (
       <div className="problems-list">
         {issues.length === 0 && (
           <div className="problems-empty">All schemas and graph checks passed.</div>
@@ -196,6 +211,7 @@ export function ProblemsPanel({
           </div>
         )}
       </div>
+      )}
     </section>
   );
 }

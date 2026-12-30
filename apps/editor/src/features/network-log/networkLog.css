@@ -1,0 +1,133 @@
+
+/* Network log (bottom panel tab) */
+.network-tab-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+}
+
+.network-log {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.network-log-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.network-log-list {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.network-empty {
+  color: var(--muted);
+}
+
+.network-entry {
+  border-bottom: 1px solid rgba(44, 52, 69, 0.45);
+}
+
+.network-entry-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.network-entry-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.network-time,
+.network-duration {
+  color: var(--muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.network-method {
+  flex-shrink: 0;
+  width: 44px;
+  font-weight: 600;
+}
+
+.network-status {
+  flex-shrink: 0;
+  width: 32px;
+  color: var(--ok);
+}
+
+.network-status.failed,
+.network-error {
+  color: var(--danger);
+}
+
+.network-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.network-entry-detail {
+  padding: 4px 8px 8px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.network-detail-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.network-detail-empty {
+  color: var(--muted);
+}
+
+.network-header-name {
+  color: var(--muted);
+}
+
+.network-body {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono, monospace);
+}
+
+.network-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.network-header-row {
+  word-break: break-all;
+}
