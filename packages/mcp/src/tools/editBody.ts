@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { createSchemaValidator } from "@storyboard-editor/schema";
-import { applyEntityEdit, resolveProseFilePath } from "@storyboard-editor/repo";
+import { applyEntityEdit, normalizeRepoPath, resolveProseFilePath } from "@storyboard-editor/repo";
 import type { StoryRepoContext } from "../context.js";
 import { checkExpectedRevision, errJson, normalizeAuthor, okJson } from "./helpers.js";
 
@@ -46,9 +46,14 @@ export function registerEditBodyTool(server: McpServer, ctx: StoryRepoContext): 
         entity.kind === "scene" && typeof entity.data.prose_file === "string"
           ? entity.data.prose_file.trim()
           : "";
-      const externalProsePath = proseFileField
+      const resolvedProsePath = proseFileField
         ? resolveProseFilePath(entity.path, proseFileField, index)
         : null;
+      // A prose_file pointing at the scene card itself is inline prose, not an external file.
+      const externalProsePath =
+        resolvedProsePath && normalizeRepoPath(resolvedProsePath) !== normalizeRepoPath(entity.path)
+          ? resolvedProsePath
+          : null;
 
       if (externalProsePath) {
         const beforeProse = index.files.get(externalProsePath)?.content ?? "";

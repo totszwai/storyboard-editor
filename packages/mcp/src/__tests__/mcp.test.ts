@@ -217,6 +217,62 @@ describe("@storyboard-editor/mcp", () => {
     }
   });
 
+  it("edit_body persists prose for single-file scenes and two-file scenes", async () => {
+    const repo = createTempRepo();
+    const singleFilePath = join(repo, "drafts/passages/01-tavern.md");
+    const card = readFileSync(join(repo, "chapters/sluice-gate/scenes/valve-room.md"), "utf8");
+    writeFileSync(
+      singleFilePath,
+      card
+        .replace("id: scene:valve-room", "id: scene:tavern-noon-shift")
+        .replace("prose_file: drafts/passages/valve-room.md", "prose_file: ./01-tavern.md") +
+        "\nOriginal tavern prose.\n",
+    );
+    const { client, close } = await connectInMemory(repo);
+    const readBody = async (id: string) =>
+      parseToolJson(
+        await client.callTool({ name: "get_entity", arguments: { id, include_body: true } }),
+      );
+    try {
+      const singleRes = await client.callTool({
+        name: "edit_body",
+        arguments: {
+          id: "scene:tavern-noon-shift",
+          new_body: "Rewritten tavern prose.",
+          expected_revision: 1,
+          author: "fable",
+        },
+      });
+      expect(singleRes.isError).toBeFalsy();
+      const single = await readBody("scene:tavern-noon-shift");
+      expect(single.revision).toBe(2);
+      expect(String(single.body)).toContain("Rewritten tavern prose.");
+      expect(String(single.body)).not.toContain("Original tavern prose.");
+      const savedSingle = readFileSync(singleFilePath, "utf8");
+      expect(savedSingle.startsWith("---\n")).toBe(true);
+      expect(savedSingle).toContain("revision: 2");
+
+      const twoFileRes = await client.callTool({
+        name: "edit_body",
+        arguments: {
+          id: "scene:valve-room",
+          new_body: "Rewritten valve room prose.",
+          expected_revision: 1,
+          author: "fable",
+        },
+      });
+      expect(twoFileRes.isError).toBeFalsy();
+      const twoFile = await readBody("scene:valve-room");
+      expect(twoFile.revision).toBe(2);
+      expect(String(twoFile.body)).toContain("Rewritten valve room prose.");
+      expect(readFileSync(join(repo, "drafts/passages/valve-room.md"), "utf8")).toContain(
+        "Rewritten valve room prose.",
+      );
+    } finally {
+      await close();
+    }
+  });
+
   it("move_scene rewrites orders, regenerates draft.md, and records cross-chapter review_flags", async () => {
     const repo = createTempRepo();
     const { client, close } = await connectInMemory(repo);
