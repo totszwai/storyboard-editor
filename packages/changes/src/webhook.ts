@@ -10,6 +10,8 @@ export const CHANGE_SET_SIGNATURE_HEADER = "X-Story-Editor-Signature";
 export const CHANGE_SET_EVENT_VALUE = "change-set";
 export const CHANGESETS_DIR_PATH = ".story-editor/changesets";
 
+const utf8Encoder = new TextEncoder();
+
 function formatYyyymmdd(date: Date): string {
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, "0");
@@ -44,18 +46,50 @@ export function changeSetLogPath(changeSetId: string): string {
   return `${CHANGESETS_DIR_PATH}/${safeName}.json`;
 }
 
+function normalizeBearerToken(secret: string): string {
+  return secret.trim().replace(/^(?:authorization:\s*)?bearer\s+/i, "").trim();
+}
+
+function isHttpsUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export interface BuildWebhookHeadersOptions {
+  /** Include Authorization: Bearer <token> alongside HMAC headers (only safe over HTTPS). */
+  includeBearer?: boolean;
+}
+
 export async function buildWebhookHeaders(
   rawBody: string,
   secret: string,
+  options: BuildWebhookHeadersOptions = {},
 ): Promise<Record<string, string>> {
-  const hex = await computeHmacSha256Hex(secret, rawBody);
+  const trimmedSecret = secret.trim();
+  const hex = await computeHmacSha256Hex(trimmedSecret, rawBody);
   const signature = formatSignatureHeader(hex);
-  return {
+  const headers: Record<string, string> = {
     "Content-Type": "application/json",
     [CHANGE_SET_EVENT_HEADER]: CHANGE_SET_EVENT_VALUE,
     [CHANGE_SET_SIGNATURE_HEADER]: signature,
     "X-Hub-Signature-256": signature,
   };
+  if (options.includeBearer) {
+    const token = normalizeBearerToken(trimmedSecret);
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return headers;
+}
+
+function listAuthHeaderNames(headers: Record<string, string>): string[] {
+  return Object.keys(headers).filter(
+    (name) => name === CHANGE_SET_SIGNATURE_HEADER || name === "X-Hub-Signature-256" || name === "Authorization",
+  );
 }
 
 export interface PostWebhookOptions {
@@ -82,7 +116,11 @@ export async function postChangeSetToParticipant(
   }
 
   const rawBody = JSON.stringify(payload);
-  const headers = await buildWebhookHeaders(rawBody, participant.secret);
+  const bodyBytes = utf8Encoder.encode(rawBody).byteLength;
+  const headers = await buildWebhookHeaders(rawBody, participant.secret, {
+    includeBearer: isHttpsUrl(url),
+  });
+  const sentHeaders = listAuthHeaderNames(headers);
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
 
   try {
@@ -98,6 +136,8 @@ export async function postChangeSetToParticipant(
         webhookUrl: url,
         status: "sent",
         httpStatus: response.status,
+        sentHeaders,
+        bodyBytes,
         sentAt,
       };
     }
@@ -109,6 +149,8 @@ export async function postChangeSetToParticipant(
       status: "failed",
       httpStatus: response.status,
       error: text ? `HTTP ${response.status}: ${text.slice(0, 160)}` : `HTTP ${response.status}`,
+      sentHeaders,
+      bodyBytes,
       sentAt,
     };
   } catch (err) {
@@ -120,6 +162,8 @@ export async function postChangeSetToParticipant(
       status: "failed",
       error: message,
       corsWarning: Boolean(options.isBrowser),
+      sentHeaders,
+      bodyBytes,
       sentAt,
     };
   }

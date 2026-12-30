@@ -337,7 +337,7 @@ export function SettingsSidebar({
                 <input
                   type="password"
                   className="field-input"
-                  placeholder="HMAC Secret"
+                  placeholder="Secret / Bearer Key"
                   value={participant.secret}
                   onChange={(e) => updateParticipant(idx, { secret: e.target.value })}
                 />
