@@ -562,7 +562,26 @@ html, body, #root {
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
-.participant-selector { display: inline-flex; align-items: center; gap: 6px; }
+.participant-selector,
+.settings-voice-row,
+.cast-voice-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.participant-selector {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+:is(.participant-selector, .settings-voice-row, .cast-voice-row) > span {
+  flex-shrink: 0;
+}
+:is(.participant-selector, .settings-voice-row, .cast-voice-row) > select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
 .changes-grid {
   display: grid;
   grid-template-columns: 1fr 360px;
@@ -2457,21 +2476,7 @@ html, body, #root {
   padding: 1px 2px;
 }
 
-.settings-voice-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.settings-voice-row > select {
-  flex: 1;
-  min-width: 0;
-}
-
 .cast-voice-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   margin-top: 4px;
 }
 
@@ -2481,11 +2486,6 @@ html, body, #root {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.cast-voice-row > select {
-  flex: 1;
-  min-width: 0;
 }
 
 .prose-mark-suggestion {
