@@ -15,6 +15,8 @@ export interface ReadAloudBarProps {
   onSkipPrev: () => void;
   onSkipNext: () => void;
   onChangeSpeed: (speed: number) => void;
+  showFollow?: boolean;
+  onFollow?: () => void;
 }
 
 export function ReadAloudBar({
@@ -27,6 +29,8 @@ export function ReadAloudBar({
   onSkipPrev,
   onSkipNext,
   onChangeSpeed,
+  showFollow = false,
+  onFollow,
 }: ReadAloudBarProps) {
   const isActive =
     playback.status === "playing" ||
@@ -103,6 +107,17 @@ export function ReadAloudBar({
           </option>
         ))}
       </select>
+
+      {showFollow && (
+        <button
+          type="button"
+          className="btn btn-xs"
+          title="Resume following the sentence being read"
+          onClick={onFollow}
+        >
+          Follow
+        </button>
+      )}
 
       {isActive && playback.total > 0 && (
         <span className="read-aloud-counter">

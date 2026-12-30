@@ -19,6 +19,7 @@ import {
 import { ReadAloudPlayer, readAloudButtonAction, type PlaybackState } from "../read-aloud/audioPlayer.js";
 import { getSharedKokoroEngine } from "../read-aloud/kokoroEngine.js";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar.js";
+import { useAutoFollow } from "../read-aloud/useAutoFollow.js";
 import { SceneMetadataCard } from "./SceneMetadataCard.js";
 import { parseSceneMetadata, replaceProseAfterMetadata } from "./sceneMetadata.js";
 
@@ -214,13 +215,6 @@ export function ProsePane({
     setSelectedQuote("");
   }, [entity.id, entity.path]);
 
-  // Auto-scroll to keep the currently read sentence visible.
-  useEffect(() => {
-    if (playback.activeSentence && activeReadingRef.current) {
-      activeReadingRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  }, [playback.activeSentence?.start, playback.activeSentence?.end]);
-
   const resolvedScene = useMemo(
     () => (entity.kind === "scene" ? resolveSceneProse(entity, index) : null),
     [entity, index],
@@ -379,6 +373,14 @@ export function ProsePane({
       playback.status === "paused" ||
       playback.status === "loading");
 
+  const readingContainerRef = useRef<HTMLDivElement | null>(null);
+  const { isFollowing, resumeFollow, dispatchFollow } = useAutoFollow(
+    readingContainerRef,
+    activeReadingRef,
+    isReadingActive,
+    `${playback.activeSentence?.start ?? -1}:${playback.activeSentence?.end ?? -1}`,
+  );
+
   function renderHighlightedProse(text: string) {
     const readingRange = isReadingActive && playback.activeSentence
       ? { start: playback.activeSentence.start, end: playback.activeSentence.end }
@@ -391,7 +393,7 @@ export function ProsePane({
       showSuggestions ? suggestionRanges : [],
     );
     return (
-      <div className="prose-body prose-highlighted">
+      <div className="prose-body prose-highlighted" ref={readingContainerRef} tabIndex={-1}>
         {segments.map((seg, idx) => {
           if (seg.isReading) {
             return (
@@ -472,10 +474,21 @@ export function ProsePane({
             speed={ttsSettings.speed}
             disabled={!readableProse.trim()}
             hasSelection={Boolean(selectedQuote)}
-            onPlayOrPause={handlePlayOrPause}
+            showFollow={isReadingActive && !isFollowing}
+            onFollow={resumeFollow}
+            onPlayOrPause={() => {
+              dispatchFollow("play");
+              handlePlayOrPause();
+            }}
             onStop={() => playerRef.current?.stop()}
-            onSkipPrev={() => playerRef.current?.skip(-1)}
-            onSkipNext={() => playerRef.current?.skip(1)}
+            onSkipPrev={() => {
+              dispatchFollow("skip");
+              playerRef.current?.skip(-1);
+            }}
+            onSkipNext={() => {
+              dispatchFollow("skip");
+              playerRef.current?.skip(1);
+            }}
             onChangeSpeed={handleChangeSpeed}
           />
         )}
@@ -528,7 +541,7 @@ export function ProsePane({
     const isExternal = resolvedScene.sourcePath !== entity.path;
 
     return (
-      <div className="pane-scroll">
+      <div className="pane-scroll prose-pane">
         <div style={{ marginBottom: 10, display: "flex", alignItems: "center", gap: 8 }}>
           <span className="entity-path">{resolvedScene.sourcePath}</span>
           <span className="badge">{isExternal ? "external prose_file" : "inline body"}</span>
@@ -645,7 +658,7 @@ export function ProsePane({
   }
 
   return (
-    <div className="pane-scroll">
+    <div className="pane-scroll prose-pane">
       {renderProseToolbar(true)}
       <div className={`prose-layout ${proseNotes.length > 0 ? "prose-layout-with-margin" : ""}`}>
         {showHighlights || isReadingActive || showSuggestionHighlights ? (
