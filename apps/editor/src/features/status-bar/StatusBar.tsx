@@ -1,3 +1,5 @@
+import { AppVersion } from "../app-version/AppVersion.js";
+
 export interface StatusBarProps {
   repoName: string | null;
   errorCount: number;
@@ -98,6 +100,7 @@ export function StatusBar({
         >
           {rightPanelOpen ? "Refs: On" : "Refs: Off"}
         </button>
+        <AppVersion />
       </div>
     </footer>
   );
