@@ -2675,3 +2675,126 @@ html, body, #root {
   font-size: 12px;
   color: var(--danger);
 }
+
+/* Art gallery */
+.art-gallery {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.art-gallery-header,
+.art-ref-controls,
+.art-lightbox-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.art-gallery-spacer {
+  flex: 1;
+}
+.art-hint {
+  opacity: 0.7;
+  font-size: 0.85em;
+}
+.art-gallery-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.art-thumb {
+  position: relative;
+  margin: 0;
+  width: 120px;
+}
+.art-thumb-button,
+.art-ref-preview {
+  padding: 0;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary, transparent);
+  cursor: zoom-in;
+  display: block;
+}
+.art-thumb-image {
+  width: 118px;
+  height: 90px;
+  object-fit: contain;
+  display: block;
+}
+.art-thumb-caption {
+  font-size: 0.85em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.art-thumb-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 1px 5px;
+}
+.art-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border: 1px dashed var(--border);
+  opacity: 0.8;
+  font-size: 0.85em;
+  box-sizing: border-box;
+}
+.art-placeholder.art-thumb-image,
+.art-thumb .art-placeholder {
+  width: 118px;
+  height: 90px;
+}
+.art-ref-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.art-ref-image,
+.art-ref-field .art-placeholder {
+  width: 72px;
+  height: 56px;
+  object-fit: contain;
+}
+.art-lightbox-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 92vw;
+  max-height: 92vh;
+  padding: 10px;
+  background: var(--bg-primary, #1e1e1e);
+}
+.art-lightbox-image {
+  max-width: 88vw;
+  max-height: 80vh;
+  object-fit: contain;
+}
+.art-lightbox .art-placeholder {
+  width: 360px;
+  height: 240px;
+}
+.art-sidebar-row {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  gap: 6px;
+}
+
+.art-ref-id {
+  font-family: var(--mono, monospace);
+}
+
+.art-type-select {
+  width: auto;
+}

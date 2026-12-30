@@ -113,6 +113,7 @@ import { currentZoomFactor, loadTextSize, useTextSizeEffects } from "./features/
 import { EditorTabs, type EditorTabItem } from "./features/editor-tabs/EditorTabs.js";
 import { ReviewTab } from "./features/review-tab/ReviewTab.js";
 import { EntityForm } from "./features/entity-form/EntityForm.js";
+import { useArtGallery } from "./features/art-gallery/useArtGallery.js";
 import { RawView } from "./features/raw-view/RawView.js";
 import { ProsePane } from "./features/prose-pane/ProsePane.js";
 import { ReferencesPanel } from "./features/references-panel/ReferencesPanel.js";
@@ -914,6 +915,19 @@ export function App() {
     },
     [files, index, selectedEntity, author, dirtyPaths, pending, activeTabId, pinTab],
   );
+
+
+  const artActions = useArtGallery({
+    state: { files, dirtyPaths, pending, folderHandle, repoName, author },
+    pushSnapshot,
+    applyResult: (result) => {
+      setFiles(result.files);
+      setDirtyPaths(new Set(result.dirtyPaths));
+      setPending(result.pending);
+      if (activeTabId) pinTab(activeTabId);
+    },
+    setStatusMessage,
+  });
 
   function handleSceneProseChange(sourcePath: string, isExternalFile: boolean, nextProse: string) {
     if (!files || !selectedEntity) return;
@@ -1775,6 +1789,7 @@ export function App() {
                       onReorderBook={handleReorderBook}
                       onMoveChapter={handleMoveChapter}
                       onCreateEntry={setCreateEntryRequest}
+                      onSelectArtAsset={handleNavigateId}
                     />
                   )}
                   {sidebarView === "search" && (
@@ -2052,6 +2067,7 @@ export function App() {
                               entityNotes={selectedEntityNotes}
                               onNavigateId={handleNavigateId}
                               onChangeData={(nextData) => handleEntityEdit(nextData)}
+                          artActions={artActions}
                               onAddFieldNote={(fieldPath) => {
                                 setNoteDraftTarget({ entityId: selectedEntity.id, fieldPath });
                                 setRightPanelOpen(true);
@@ -2107,6 +2123,7 @@ export function App() {
                           entityNotes={selectedEntityNotes}
                           onNavigateId={handleNavigateId}
                           onChangeData={(nextData) => handleEntityEdit(nextData)}
+                          artActions={artActions}
                           onAddFieldNote={(fieldPath) => {
                             setNoteDraftTarget({ entityId: selectedEntity.id, fieldPath });
                             setRightPanelOpen(true);
