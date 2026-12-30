@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import "./changesPanel.css";
+import { NOTHING_TO_SEND } from "@storyboard-editor/changes";
+import { ChangeSetLogList, isUndelivered } from "./ChangeSetLogList.js";
 import {
-  getUndeliveredParticipantIds,
   isEditChangeItem,
   isMoveChangeItem,
   isNoteChangeItem,
@@ -17,8 +18,7 @@ import {
 
 export interface ChangesPanelProps {
   participants: ParticipantConfig[];
-  activeParticipantId: string;
-  onChangeActiveParticipant: (id: string) => void;
+  gitUnavailableReason: string;
   diffs: EntityDiffSummary[];
   loadingDiffs: boolean;
   unsavedPending: PendingChangesState;
@@ -34,6 +34,9 @@ export interface ChangesPanelProps {
   onDiscardUnsaved: () => void;
   onNotifyUpdate: (notifyIds: string[], summaryNote: string) => Promise<void>;
   onResendChangeSet: (entry: ChangeSetLogEntry, notifyIds: string[]) => Promise<void>;
+  onClearPending: () => Promise<void>;
+  onDeleteChangeSet: (entry: ChangeSetLogEntry) => Promise<void>;
+  onOpenChangeSetLog: () => void;
   onCommit: (message: string) => Promise<{ ok: boolean; output: string }>;
   onOpenParticipants: () => void;
   onOpenReview: () => void;
@@ -47,8 +50,7 @@ function formatVal(value: unknown): string {
 
 export function ChangesPanel({
   participants,
-  activeParticipantId,
-  onChangeActiveParticipant,
+  gitUnavailableReason,
   diffs,
   loadingDiffs,
   unsavedPending,
@@ -64,6 +66,9 @@ export function ChangesPanel({
   onDiscardUnsaved,
   onNotifyUpdate,
   onResendChangeSet,
+  onClearPending,
+  onDeleteChangeSet,
+  onOpenChangeSetLog,
   onCommit,
   onOpenParticipants,
   onOpenReview,
@@ -74,13 +79,17 @@ export function ChangesPanel({
   });
   const [summaryNote, setSummaryNote] = useState("");
   const [sending, setSending] = useState(false);
-  const [resendingId, setResendingId] = useState<string | null>(null);
   const [commitMessage, setCommitMessage] = useState("");
   const [committing, setCommitting] = useState(false);
   const [commitStatus, setCommitStatus] = useState<{ ok: boolean; output: string } | null>(null);
   const [notifyError, setNotifyError] = useState<string | null>(null);
   const [notifyOpen, setNotifyOpen] = useState(true);
-  const [logOpen, setLogOpen] = useState(true);
+  const [clearing, setClearing] = useState(false);
+  const [gitOpen, setGitOpen] = useState(isGitRepo);
+
+  useEffect(() => {
+    setGitOpen(isGitRepo);
+  }, [isGitRepo]);
 
   useEffect(() => {
     const validIds = new Set(participants.map((p) => p.id));
@@ -97,9 +106,6 @@ export function ChangesPanel({
       setCommitMessage(lastSummaryNote);
     }
   }, [lastSummaryNote, commitMessage]);
-
-  const activeParticipant =
-    participants.find((p) => p.id === activeParticipantId) ?? participants[0];
 
   const combinedPending = mergePendingChanges(persistedPending, unsavedPending);
   const allPendingEdits: EditChangeItem[] = combinedPending.items.filter(isEditChangeItem);
@@ -146,28 +152,16 @@ export function ChangesPanel({
     }
   }
 
+  const pendingCount =
+    allPendingEdits.length + allPendingMoves.length + allPendingNotes.length + allReviewFlags.length;
+  const undeliveredLog = changeSetLog.filter(isUndelivered);
+
   const hasChangesToNotify =
     allPendingEdits.length > 0 || allPendingMoves.length > 0 || allPendingNotes.length > 0;
 
   return (
     <div className="changes-view">
       <div className="changes-toolbar">
-        <label className="participant-selector">
-          <span>Viewing unreviewed for:</span>
-          <select
-            className="field-input field-input-xs"
-            value={activeParticipantId}
-            onChange={(e) => {
-              onChangeActiveParticipant(e.target.value);
-            }}
-          >
-            {participants.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.id})
-              </option>
-            ))}
-          </select>
-        </label>
         <button type="button" className="btn btn-xs" onClick={onOpenParticipants}>
           Configure Participants
         </button>
@@ -182,7 +176,7 @@ export function ChangesPanel({
         <section className="changes-column">
           <div className="review-summary">
             <span>
-              Unreviewed for {activeParticipant?.name ?? activeParticipantId} ({diffs.length})
+              Changes by others to review ({diffs.length})
               {loadingDiffs ? " …" : ""}
             </span>
             <button type="button" className="btn btn-xs" onClick={onOpenReview}>
@@ -190,9 +184,14 @@ export function ChangesPanel({
             </button>
           </div>
 
+          {pendingCount > 0 && (
+            <details className="pending-moves-box changes-collapsible pending-next-notify">
+              <summary className="changes-collapsible-summary">
+                <span>Changes included in next notify ({pendingCount})</span>
+              </summary>
           {allPendingEdits.length > 0 && (
-            <div className="pending-moves-box">
-              <h4>Pending Edits for Next Notify ({allPendingEdits.length})</h4>
+            <div className="pending-subsection">
+              <h4>Edits ({allPendingEdits.length})</h4>
               {allPendingEdits.map((edit, idx) => (
                 <div key={`${edit.entity_id}-${edit.field_path}-${idx}`} className="change-row">
                   <button
@@ -218,7 +217,7 @@ export function ChangesPanel({
           )}
 
           {(allPendingMoves.length > 0 || allReviewFlags.length > 0) && (
-            <div className="pending-moves-box">
+            <div className="pending-subsection">
               <h4>Pending Moves &amp; Continuity Flags ({allPendingMoves.length})</h4>
               {allPendingMoves.map((move, idx) => (
                 <div key={idx} className="change-row">
@@ -249,7 +248,7 @@ export function ChangesPanel({
           )}
 
           {allPendingNotes.length > 0 && (
-            <div className="pending-moves-box">
+            <div className="pending-subsection">
               <h4>Pending Note Activity ({allPendingNotes.length})</h4>
               {allPendingNotes.map((item, idx) => (
                 <div key={idx} className="change-row">
@@ -261,6 +260,24 @@ export function ChangesPanel({
                 </div>
               ))}
             </div>
+          )}
+              <button
+                type="button"
+                className="btn btn-xs"
+                disabled={!canWriteRepo || clearing}
+                onClick={async () => {
+                  if (!window.confirm(`Clear ${pendingCount} pending change(s) without notifying anyone?`)) return;
+                  setClearing(true);
+                  try {
+                    await onClearPending();
+                  } finally {
+                    setClearing(false);
+                  }
+                }}
+              >
+                {clearing ? "Clearing…" : "Clear"}
+              </button>
+            </details>
           )}
         </section>
 
@@ -333,7 +350,9 @@ export function ChangesPanel({
                       {res.status === "sent"
                         ? `Sent (HTTP ${res.httpStatus ?? 200})`
                         : res.status === "skipped"
-                          ? "Skipped (no URL)"
+                          ? res.error === NOTHING_TO_SEND
+                            ? "Skipped (nothing new from others)"
+                            : "Skipped (no URL)"
                           : `Failed: ${res.error ?? "unknown error"}`}
                     </span>
                     {res.status === "failed" && res.sentHeaders && (
@@ -353,14 +372,18 @@ export function ChangesPanel({
           </details>
 
           {isDesktop && (
-            <div className="panel-card">
-              <h3>Git Commit (Local Only)</h3>
+            <details className="panel-card changes-collapsible" open={gitOpen} onToggle={(e) => setGitOpen(e.currentTarget.open)}>
+              <summary className="changes-collapsible-summary">
+                <h3>Git Commit (Local Only)</h3>
+              </summary>
               <p className="modal-note">
                 Stages changed story files, <code>.notes/</code>, and <code>.story-editor/</code>. Never pushes
                 automatically.
               </p>
               {!isGitRepo && (
-                <div className="warn-banner">This folder is not a git repository.</div>
+                <div className="warn-banner git-unavailable-reason">
+                  Git unavailable{gitUnavailableReason ? `: ${gitUnavailableReason}` : ""}
+                </div>
               )}
               <label className="participant-field">
                 <span>Commit message</span>
@@ -385,117 +408,25 @@ export function ChangesPanel({
                   {commitStatus.output}
                 </div>
               )}
-            </div>
+            </details>
           )}
 
-          <details
-            className="panel-card changes-collapsible"
-            open={logOpen}
-            onToggle={(e) => setLogOpen(e.currentTarget.open)}
-          >
+          <details className="panel-card changes-collapsible">
             <summary className="changes-collapsible-summary">
-              <h3>Change-Set Log ({changeSetLog.length})</h3>
+              <h3>Undelivered Change-Sets ({undeliveredLog.length})</h3>
             </summary>
-            {changeSetLog.length === 0 ? (
-              <div className="changes-empty-inline">No sent change-sets logged yet.</div>
-            ) : (
-              <div className="changeset-log-list">
-                {changeSetLog.map((entry) => {
-                  const targets =
-                    entry.payload.notify && entry.payload.notify.length > 0
-                      ? entry.payload.notify
-                      : ["fable"];
-                  const deliveryByParticipant = new Map(
-                    (entry.deliveries ?? []).map((d) => [d.participantId, d]),
-                  );
-                  const undeliveredIds = getUndeliveredParticipantIds(entry);
-                  const allDelivered = undeliveredIds.length === 0;
-                  const knownParticipantIds = new Set(participants.map((p) => p.id));
-                  const resendTargets = undeliveredIds.filter((id) => knownParticipantIds.has(id));
-                  const effectiveResendIds =
-                    resendTargets.length > 0 ? resendTargets : selectedNotifyIds;
-
-                  return (
-                    <div key={entry.payload.id} className="changeset-log-row">
-                      <div>
-                        <strong>{entry.payload.id}</strong>
-                        <div className="muted-label">
-                          {entry.payload.changes.length} change(s) · notify: {targets.join(", ")}
-                        </div>
-                        <div className="changeset-delivery-badges">
-                          {targets.map((targetId) => {
-                            const delivery = deliveryByParticipant.get(targetId);
-                            if (delivery?.status === "sent") {
-                              return (
-                                <span
-                                  key={targetId}
-                                  className="changeset-delivery-badge changeset-delivery-sent"
-                                >
-                                  {targetId}: Sent ({delivery.httpStatus ?? 200})
-                                </span>
-                              );
-                            }
-                            if (delivery?.status === "failed") {
-                              return (
-                                <span
-                                  key={targetId}
-                                  className="changeset-delivery-badge changeset-delivery-failed"
-                                  title={delivery.error}
-                                >
-                                  {targetId}: Failed
-                                </span>
-                              );
-                            }
-                            if (delivery?.status === "skipped") {
-                              return (
-                                <span
-                                  key={targetId}
-                                  className="changeset-delivery-badge changeset-delivery-pending"
-                                >
-                                  {targetId}: Skipped
-                                </span>
-                              );
-                            }
-                            return (
-                              <span
-                                key={targetId}
-                                className="changeset-delivery-badge changeset-delivery-pending"
-                              >
-                                {targetId}: Pending
-                              </span>
-                            );
-                          })}
-                        </div>
-                        {entry.payload.summary_note && (
-                          <div className="changeset-log-note">{entry.payload.summary_note}</div>
-                        )}
-                      </div>
-                      {allDelivered ? (
-                        <span className="changeset-delivered-badge">Delivered</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          disabled={
-                            resendingId === entry.payload.id || effectiveResendIds.length === 0
-                          }
-                          onClick={async () => {
-                            setResendingId(entry.payload.id);
-                            try {
-                              await onResendChangeSet(entry, effectiveResendIds);
-                            } finally {
-                              setResendingId(null);
-                            }
-                          }}
-                        >
-                          {resendingId === entry.payload.id ? "Sending…" : "Resend"}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <ChangeSetLogList
+              entries={undeliveredLog}
+              participants={participants}
+              fallbackNotifyIds={selectedNotifyIds}
+              canDelete={canWriteRepo}
+              emptyText="All change-sets were delivered."
+              onResendChangeSet={onResendChangeSet}
+              onDeleteChangeSet={onDeleteChangeSet}
+            />
+            <button type="button" className="btn btn-xs changeset-history-button" onClick={onOpenChangeSetLog}>
+              Open change-set history ({changeSetLog.length})
+            </button>
           </details>
         </aside>
       </div>

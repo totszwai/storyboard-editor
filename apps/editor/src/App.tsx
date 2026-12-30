@@ -25,11 +25,17 @@ import {
   createEmptyPendingChanges,
   DELIVERIES_FILE_PATH,
   assignReviewKeys,
+  excludeAuthorItems,
+  findUnreviewedByOthers,
   findUnreviewedEntities,
+  forgetChangeSetDeliveries,
+  withSeededReviewer,
   isNoteChangeItem,
   markEntitiesReviewed,
   mergePendingChanges,
-  nextChangeSetId,
+  nextUnusedChangeSetId,
+  NOTHING_TO_SEND,
+  parseDeletedChangeSetIds,
   parseChangeSetDeliveries,
   parsePendingChanges,
   parseReviewsMap,
@@ -82,7 +88,7 @@ import {
   type FolderHandle,
   type LoadedFolder,
 } from "./folderLoader.js";
-import { writeFilesToFolder } from "./folderWriter.js";
+import { deleteFileFromFolder, writeFilesToFolder } from "./folderWriter.js";
 import { conflictMessage } from "./diskRefresh.js";
 import { useDiskRefresh } from "./useDiskRefresh.js";
 import {
@@ -102,7 +108,7 @@ import { captureEntitySnapshots, getSnapshotBaseline } from "./snapshots.js";
 import {
   commitStoryRepoChanges,
   getEntityBaselineFromGit,
-  isGitRepoAvailable,
+  checkGitRepo,
 } from "./gitService.js";
 import { sendChangeSetWebhooks } from "./webhookClient.js";
 import { ActivityBar, type SidebarView } from "./features/activity-bar/ActivityBar.js";
@@ -113,6 +119,7 @@ import { SettingsSidebar } from "./features/settings-sidebar/SettingsSidebar.js"
 import { currentZoomFactor, loadTextSize, useTextSizeEffects } from "./features/text-size/textSize.js";
 import { EditorTabs, type EditorTabItem } from "./features/editor-tabs/EditorTabs.js";
 import { ReviewTab } from "./features/review-tab/ReviewTab.js";
+import { ChangeSetLogList } from "./features/changes-panel/ChangeSetLogList.js";
 import { EntityForm } from "./features/entity-form/EntityForm.js";
 import { useArtGallery } from "./features/art-gallery/useArtGallery.js";
 import { RawView } from "./features/raw-view/RawView.js";
@@ -291,8 +298,8 @@ export function App() {
 
   // Phase 3 state
   const [participants, setParticipants] = useState<ParticipantConfig[]>(DEFAULT_PARTICIPANTS);
-  const [activeParticipantId, setActiveParticipantId] = useState<string>("fable");
   const [isGitRepo, setIsGitRepo] = useState<boolean>(false);
+  const [gitUnavailableReason, setGitUnavailableReason] = useState<string>("");
   const [diffs, setDiffs] = useState<EntityDiffSummary[]>([]);
   const [loadingDiffs, setLoadingDiffs] = useState<boolean>(false);
   const [lastDeliveries, setLastDeliveries] = useState<WebhookDeliveryResult[]>([]);
@@ -320,9 +327,6 @@ export function App() {
   useEffect(() => {
     void loadParticipants().then((loaded) => {
       setParticipants(loaded);
-      if (loaded.length > 0 && !loaded.some((p) => p.id === activeParticipantId)) {
-        setActiveParticipantId(loaded[0].id);
-      }
     });
   }, []);
 
@@ -470,15 +474,7 @@ export function App() {
     [index],
   );
 
-  const unreviewed = useMemo(
-    () => findUnreviewedEntities(entitySnapshots, reviewsMap, activeParticipantId),
-    [entitySnapshots, reviewsMap, activeParticipantId],
-  );
 
-  const unreviewedEntityIds = useMemo(
-    () => new Set(unreviewed.map((u) => u.entity.id)),
-    [unreviewed],
-  );
 
   const persistedPending: PendingChangesState = useMemo(() => {
     if (!files) return createEmptyPendingChanges();
@@ -496,11 +492,33 @@ export function App() {
     return deliveriesFile ? parseChangeSetDeliveries(deliveriesFile.content) : {};
   }, [files]);
 
+  const deletedChangeSetIds = useMemo(() => {
+    const deliveriesFile = files?.find(
+      (f) => f.path.replace(/\\/g, "/").replace(/^\/+/, "") === DELIVERIES_FILE_PATH,
+    );
+    return deliveriesFile ? parseDeletedChangeSetIds(deliveriesFile.content) : [];
+  }, [files]);
+
   const changeSetLog = useMemo(
     () => (files ? parseChangeSetLogs(files, deliveriesMap) : []),
     [files, deliveriesMap],
   );
   const latestChangeSetId = changeSetLog[0]?.payload.id;
+  const reviewerId = author.trim() || "eric";
+
+  // Review as the current user: changes by others since the user last marked them reviewed.
+  const unreviewed = useMemo(() => {
+    const reviews = withSeededReviewer(reviewsMap, reviewerId);
+    const changedSinceReview = findUnreviewedEntities(entitySnapshots, reviews, reviewerId);
+    const pendingItems = mergePendingChanges(persistedPending, pending).items;
+    return findUnreviewedByOthers(changedSinceReview, reviews, reviewerId, pendingItems, changeSetLog);
+  }, [entitySnapshots, reviewsMap, reviewerId, persistedPending, pending, changeSetLog]);
+
+  const unreviewedEntityIds = useMemo(
+    () => new Set(unreviewed.map((u) => u.entity.id)),
+    [unreviewed],
+  );
+
 
   const noteResolutions = useMemo(() => {
     const map = new Map<string, NoteAnchorResolution>();
@@ -548,8 +566,6 @@ export function App() {
     return set;
   }, [tabs, index, dirtyPaths]);
 
-  const activeParticipant =
-    participants.find((p) => p.id === activeParticipantId) ?? participants[0];
 
   // Tab management helpers
   const openEntityTab = useCallback(
@@ -622,6 +638,15 @@ export function App() {
     setTabs((prev) => {
       if (prev.some((t) => t.id === tabId)) return prev;
       return [...prev, { id: tabId, kind: "board", title: "Scene Board", pinned: true }];
+    });
+    setActiveTabId(tabId);
+  }, []);
+
+  const openChangeSetLogTab = useCallback(() => {
+    const tabId = "changesets:history";
+    setTabs((prev) => {
+      if (prev.some((t) => t.id === tabId)) return prev;
+      return [...prev, { id: tabId, kind: "changesets", title: "Change-Set History", pinned: true }];
     });
     setActiveTabId(tabId);
   }, []);
@@ -745,7 +770,10 @@ export function App() {
     }
 
     if (loaded.handle.mode === "tauri") {
-      void isGitRepoAvailable(loaded.handle.rootPath).then(setIsGitRepo);
+      void checkGitRepo(loaded.handle.rootPath).then((check) => {
+        setIsGitRepo(check.ok);
+        setGitUnavailableReason(check.reason);
+      });
     } else {
       setIsGitRepo(false);
     }
@@ -1416,20 +1444,18 @@ export function App() {
   async function handleSaveParticipants(next: ParticipantConfig[]) {
     await saveParticipants(next);
     setParticipants(next);
-    if (next.length > 0 && !next.some((p) => p.id === activeParticipantId)) {
-      setActiveParticipantId(next[0].id);
-    }
     setStatusMessage("Saved participant settings locally.");
   }
 
-  async function handleMarkReviewed(participantId: string, entityIds: string[]) {
+  async function handleMarkReviewed(entityIds: string[]) {
+    const participantId = reviewerId;
     if (!files || !folderHandle || folderHandle.mode === "readonly") return;
     const idSet = new Set(entityIds);
     const targets = entitySnapshots.filter((e) => idSet.has(e.reviewKey ?? e.id));
     if (targets.length === 0) return;
 
     const nextReviews = markEntitiesReviewed(
-      reviewsMap,
+      withSeededReviewer(reviewsMap, reviewerId),
       participantId,
       targets.map((t) => ({ id: t.id, reviewKey: t.reviewKey, revision: t.revision })),
     );
@@ -1452,24 +1478,76 @@ export function App() {
       const nextFiles = mergeVirtualFiles(files, [reviewsFile]);
       setFiles(nextFiles);
       setSavedFiles((prev) => mergeVirtualFiles(prev, [reviewsFile]));
-      setStatusMessage(`Marked ${targets.length} entity(ies) reviewed for ${participantId}.`);
+      setStatusMessage(`Marked ${targets.length} item(s) reviewed.`);
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     }
   }
 
+  async function readDeliveriesFromDisk(): Promise<string | null> {
+    return folderHandle && folderHandle.mode !== "readonly"
+      ? diskRefresh.readDiskFile(DELIVERIES_FILE_PATH)
+      : null;
+  }
+
   async function persistDeliveryResults(changeSetId: string, results: WebhookDeliveryResult[]): Promise<VirtualFile> {
-    const diskRaw =
-      folderHandle && folderHandle.mode !== "readonly"
-        ? await diskRefresh.readDiskFile(DELIVERIES_FILE_PATH)
-        : null;
+    const diskRaw = await readDeliveriesFromDisk();
     const baseMap = diskRaw !== null ? parseChangeSetDeliveries(diskRaw) : deliveriesMap;
     const nextMap = recordChangeSetDeliveries(baseMap, changeSetId, results);
+    const deletedIds = diskRaw !== null ? parseDeletedChangeSetIds(diskRaw) : deletedChangeSetIds;
     return {
       path: DELIVERIES_FILE_PATH,
-      content: serializeChangeSetDeliveries(nextMap),
+      content: serializeChangeSetDeliveries(nextMap, undefined, deletedIds),
     };
+  }
+
+  async function writeMetaFiles(metaFiles: VirtualFile[], deletedPaths: string[] = []) {
+    if (!files) return;
+    if (folderHandle && folderHandle.mode !== "readonly") {
+      diskRefresh.noteWriteStarted();
+      await writeFilesToFolder(folderHandle, metaFiles);
+      for (const path of deletedPaths) await deleteFileFromFolder(folderHandle, path);
+      await diskRefresh.noteFilesWritten([...metaFiles.map((f) => f.path), ...deletedPaths]);
+    }
+    const drop = new Set(deletedPaths);
+    const apply = (prev: VirtualFile[]) =>
+      mergeVirtualFiles(prev.filter((f) => !drop.has(f.path.replace(/\\/g, "/"))), metaFiles);
+    setFiles((prev) => (prev ? apply(prev) : prev));
+    setSavedFiles(apply);
+  }
+
+  async function handleClearPending() {
+    if (!files || !folderHandle || folderHandle.mode === "readonly") return;
+    const cleared: VirtualFile = {
+      path: PENDING_FILE_PATH,
+      content: serializePendingChanges(createEmptyPendingChanges()),
+    };
+    try {
+      await writeMetaFiles([cleared]);
+      setPending(createEmptyPendingChanges());
+      setStatusMessage("Cleared pending changes without notifying.");
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleDeleteChangeSet(entry: ChangeSetLogEntry) {
+    if (!files || !folderHandle || folderHandle.mode === "readonly") return;
+    const diskRaw = await readDeliveriesFromDisk();
+    const baseMap = diskRaw !== null ? parseChangeSetDeliveries(diskRaw) : deliveriesMap;
+    const baseDeleted = diskRaw !== null ? parseDeletedChangeSetIds(diskRaw) : deletedChangeSetIds;
+    const forgotten = forgetChangeSetDeliveries(baseMap, baseDeleted, entry.payload.id);
+    const deliveriesFile: VirtualFile = {
+      path: DELIVERIES_FILE_PATH,
+      content: serializeChangeSetDeliveries(forgotten.deliveries, undefined, forgotten.deletedIds),
+    };
+    try {
+      await writeMetaFiles([deliveriesFile], [entry.filePath]);
+      setStatusMessage(`Deleted change-set ${entry.payload.id}.`);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   async function handleNotifyUpdate(notifyIds: string[], summaryNote: string) {
@@ -1480,7 +1558,10 @@ export function App() {
     const diskPending = diskPendingRaw !== null ? parsePendingChanges(diskPendingRaw) : persistedPending;
     const combinedPending = mergePendingChanges(diskPending, pending);
     const existingIds = changeSetLog.map((e) => e.payload.id);
-    const changeSetId = nextChangeSetId(existingIds);
+    const deletedIds = diskPendingRaw !== null || folderHandle.mode !== "readonly"
+      ? parseDeletedChangeSetIds((await diskRefresh.readDiskFile(DELIVERIES_FILE_PATH)) ?? "")
+      : [];
+    const changeSetId = nextUnusedChangeSetId(existingIds, [...deletedIds, ...Object.keys(deliveriesMap)]);
 
     const payload = buildChangeSetFromPending(combinedPending, {
       id: changeSetId,
@@ -1502,7 +1583,30 @@ export function App() {
     }
 
     const targetParticipants = participants.filter((p) => notifyIds.includes(p.id));
-    const results = await sendChangeSetWebhooks(payload, targetParticipants);
+    const results: WebhookDeliveryResult[] = [];
+    for (const participant of targetParticipants) {
+      // Never send a recipient their own changes.
+      const forRecipient = buildChangeSetFromPending(excludeAuthorItems(combinedPending, participant.id), {
+        id: changeSetId,
+        repoSlug: repoName || "story-repo",
+        author: effectiveAuthor,
+        notify: [participant.id],
+        summaryNote: summaryNote || undefined,
+        createdAt: payload.created_at,
+      });
+      if (forRecipient.changes.length === 0) {
+        results.push({
+          participantId: participant.id,
+          participantName: participant.name,
+          webhookUrl: participant.webhookUrl,
+          status: "skipped",
+          error: NOTHING_TO_SEND,
+          sentAt: new Date().toISOString(),
+        });
+        continue;
+      }
+      results.push(...(await sendChangeSetWebhooks({ ...forRecipient, notify: notifyIds }, [participant])));
+    }
     setLastDeliveries(results);
     if (summaryNote) setLastSummaryNote(summaryNote);
 
@@ -1533,7 +1637,15 @@ export function App() {
   async function handleResendChangeSet(entry: ChangeSetLogEntry, notifyIds: string[]) {
     if (!files) return;
     const targetParticipants = participants.filter((p) => notifyIds.includes(p.id));
-    const results = await sendChangeSetWebhooks(entry.payload, targetParticipants);
+    const results: WebhookDeliveryResult[] = [];
+    for (const participant of targetParticipants) {
+      const changes = excludeAuthorItems(
+        { items: entry.payload.changes, reviewFlags: [] },
+        participant.id,
+      ).items;
+      if (changes.length === 0) continue;
+      results.push(...(await sendChangeSetWebhooks({ ...entry.payload, changes }, [participant])));
+    }
     setLastDeliveries(results);
 
     const deliveriesFile = await persistDeliveryResults(entry.payload.id, results);
@@ -1784,7 +1896,6 @@ export function App() {
                       selectedMarkdownPath={selectedMarkdownPath}
                       issueSummaryByKey={issueSummaryByKey}
                       unreviewedEntityIds={unreviewedEntityIds}
-                      activeParticipantName={activeParticipant?.name}
                       onSelectEntity={(key, pin) => openEntityTab(key, pin)}
                       onSelectMarkdown={(path, pin) => openMarkdownTab(path, pin)}
                       onOpenBoard={openBoardTab}
@@ -1837,8 +1948,7 @@ export function App() {
                       <div className="pane-scroll">
                         <ChangesPanel
                           participants={participants}
-                          activeParticipantId={activeParticipantId}
-                          onChangeActiveParticipant={setActiveParticipantId}
+                          gitUnavailableReason={gitUnavailableReason}
                           diffs={diffs}
                           loadingDiffs={loadingDiffs}
                           unsavedPending={pending}
@@ -1854,6 +1964,9 @@ export function App() {
                           onDiscardUnsaved={handleDiscardAll}
                           onNotifyUpdate={handleNotifyUpdate}
                           onResendChangeSet={handleResendChangeSet}
+                          onClearPending={handleClearPending}
+                          onDeleteChangeSet={handleDeleteChangeSet}
+                          onOpenChangeSetLog={openChangeSetLogTab}
                           onCommit={handleCommit}
                           onOpenParticipants={() => setSidebarView("settings")}
                           onOpenReview={openReviewTab}
@@ -1900,12 +2013,23 @@ export function App() {
                     onCloseTab={closeTab}
                   />
 
-                  {activeTab?.kind === "review" ? (
+                  {activeTab?.kind === "changesets" ? (
+                    <div className="editor-content changeset-history-tab">
+                      <h2>Change-Set History ({changeSetLog.length})</h2>
+                      <ChangeSetLogList
+                        entries={changeSetLog}
+                        participants={participants}
+                        fallbackNotifyIds={participants.filter((p) => p.enabled).map((p) => p.id)}
+                        canDelete={canWriteRepo}
+                        emptyText="No sent change-sets logged yet."
+                        onResendChangeSet={handleResendChangeSet}
+                        onDeleteChangeSet={handleDeleteChangeSet}
+                      />
+                    </div>
+                  ) : activeTab?.kind === "review" ? (
                     <div className="editor-content">
                       <ReviewTab
-                        participants={participants}
-                        activeParticipantId={activeParticipantId}
-                        onChangeActiveParticipant={setActiveParticipantId}
+                        reviewerId={reviewerId}
                         diffs={diffs}
                         loadingDiffs={loadingDiffs}
                         canWriteRepo={canWriteRepo}
@@ -1943,7 +2067,7 @@ export function App() {
                           {unreviewedEntityIds.has(selectedEntity.id) && (
                             <span
                               className="indicator-dot"
-                              title={`Changed since ${activeParticipant?.name ?? activeParticipantId} last reviewed`}
+                              title={`Changed by others since you last reviewed`}
                             />
                           )}
                         </div>

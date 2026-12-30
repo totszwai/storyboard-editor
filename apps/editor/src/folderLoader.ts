@@ -17,6 +17,7 @@ export interface FsDirHandle {
   entries(): AsyncIterableIterator<[string, FsDirHandle | FsFileHandle]>;
   getDirectoryHandle?: (name: string, options?: { create?: boolean }) => Promise<FsDirHandle>;
   getFileHandle?: (name: string, options?: { create?: boolean }) => Promise<FsFileHandle>;
+  removeEntry?: (name: string) => Promise<void>;
   kind: "directory";
 }
 
