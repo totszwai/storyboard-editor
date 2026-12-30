@@ -14,6 +14,7 @@ import {
   validateReviewsMap,
 } from "@storyboard-editor/changes";
 import { StoryRepoContext, createStoryMcpServer, startHttpServer } from "../index.js";
+import { isNoteTooBroad } from "../tools/addNote.js";
 
 const FIXTURE_DIR = resolve(process.cwd(), "fixtures/sample-story");
 const tempDirs: string[] = [];
@@ -685,6 +686,33 @@ describe("@storyboard-editor/mcp", () => {
     } finally {
       await client.close();
       await server.close();
+    }
+  });
+
+  it("rejects broad add_note bodies so each note holds one issue", async () => {
+    expect(isNoteTooBroad("The valve music should swell here.")).toBe(false);
+    expect(isNoteTooBroad("1. First\n2) Second\n- Third")).toBe(false);
+    expect(isNoteTooBroad("1. First\n2. Second\n3. Third\n4. Fourth")).toBe(true);
+    expect(isNoteTooBroad("x".repeat(1501))).toBe(true);
+
+    const repo = createTempRepo();
+    const { client, close } = await connectInMemory(repo);
+    try {
+      expect(client.getInstructions()).toContain("one issue per note");
+      const addNote = (body: string) =>
+        client.callTool({
+          name: "add_note",
+          arguments: { anchors: [{ entity_id: "scene:overflow-grate" }], kind: "review", body, author: "muse" },
+        });
+      expect((await addNote("Pacing drags in the middle.")).isError).toBeFalsy();
+      const numbered = await addNote("Issues:\n1. Pacing\n2. Voice\n3. Continuity\n4. Typos");
+      expect(numbered.isError).toBe(true);
+      expect(parseToolJson(numbered).code).toBe("NOTE_TOO_BROAD");
+      const long = await addNote("Long review. ".repeat(120));
+      expect(long.isError).toBe(true);
+      expect(parseToolJson(long).code).toBe("NOTE_TOO_BROAD");
+    } finally {
+      await close();
     }
   });
 });
