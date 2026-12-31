@@ -156,6 +156,20 @@
       "minLength": 1,
       "description": "Optional id of who resolved the note."
     },
+    "history": {
+      "type": "array",
+      "description": "Optional earlier versions of the note body, oldest first. Each entry holds the text before an edit, when it was replaced, and who replaced it.",
+      "items": {
+        "type": "object",
+        "required": ["text", "edited_at", "edited_by"],
+        "properties": {
+          "text": { "type": "string" },
+          "edited_at": { "type": "string", "format": "date-time" },
+          "edited_by": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
     "read_by": {
       "type": "array",
       "description": "Optional participant ids that marked the note as read. Cleared (except the actor) when a reply is added or the body changes. Missing means unread for everyone.",

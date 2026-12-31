@@ -64,6 +64,7 @@ import {
 } from "@storyboard-editor/changes";
 import {
   createNote,
+  editNoteBody,
   reanchorNotesForEntityData,
   replyToNote,
   replaceRange,
@@ -151,6 +152,7 @@ interface EditorSnapshot {
 const SIDEBAR_WIDTH_KEY = "storyboard-editor:sidebar-width";
 const SIDEBAR_COLLAPSED_KEY = "storyboard-editor:sidebar-collapsed";
 const RIGHT_PANEL_KEY = "storyboard-editor:right-panel-open";
+const RIGHT_PANEL_WIDTH_KEY = "storyboard-editor:right-panel-width";
 
 function readNumberStorage(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -285,6 +287,9 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState<number>(() =>
     readNumberStorage(SIDEBAR_WIDTH_KEY, 290, 200, 560),
   );
+  const [rightPanelWidth, setRightPanelWidth] = useState<number>(() =>
+    readNumberStorage(RIGHT_PANEL_WIDTH_KEY, 310, 220, 640),
+  );
   const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(() =>
     readBoolStorage(RIGHT_PANEL_KEY, false),
   );
@@ -324,6 +329,8 @@ export function App() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const resizingRef = useRef<boolean>(false);
+  const rightResizingRef = useRef<boolean>(false);
+  const rightPaneRef = useRef<HTMLElement>(null);
   const isDesktop = isTauriRuntime();
 
   useEffect(() => {
@@ -355,6 +362,14 @@ export function App() {
       // ignore
     }
   }, [rightPanelOpen]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RIGHT_PANEL_WIDTH_KEY, String(rightPanelWidth));
+    } catch {
+      // ignore
+    }
+  }, [rightPanelWidth]);
 
   // The shortcut listener is registered once, so it reads the latest undo/redo through a ref.
   const splitRef = useRef<HTMLDivElement | null>(null);
@@ -405,12 +420,18 @@ export function App() {
   // Sidebar resize drag handlers
   useEffect(() => {
     function handleMouseMove(e: MouseEvent) {
-      if (!resizingRef.current) return;
-      const nextWidth = Math.min(560, Math.max(200, e.clientX / currentZoomFactor() - 44));
-      setSidebarWidth(nextWidth);
+      if (resizingRef.current) {
+        setSidebarWidth(Math.min(560, Math.max(200, e.clientX / currentZoomFactor() - 44)));
+      }
+      if (rightResizingRef.current && rightPaneRef.current) {
+        const rightEdge = rightPaneRef.current.getBoundingClientRect().right;
+        setRightPanelWidth(Math.min(640, Math.max(220, (rightEdge - e.clientX) / currentZoomFactor())));
+      }
     }
     function handleMouseUp() {
       resizingRef.current = false;
+      rightResizingRef.current = false;
+      document.body.classList.remove("is-resizing-panel");
     }
     window.addEventListener("mousemove", handleMouseMove);
     window.addEventListener("mouseup", handleMouseUp);
@@ -1257,6 +1278,34 @@ export function App() {
     setStatusMessage(`Replied to ${note.id}.`);
   }
 
+  function handleEditNote(note: NoteEntity, body: string) {
+    if (!files) return;
+    const effectiveAuthor = author.trim() || "eric";
+    pushSnapshot(files, dirtyPaths, pending);
+
+    const res = editNoteBody(note, { author: effectiveAuthor, body });
+    if (res.note === note) return;
+    const nextFiles = mergeVirtualFiles(files, [res.file]);
+    const nextDirty = new Set(dirtyPaths);
+    nextDirty.add(res.file.path);
+
+    const nextPending = recordNoteActivity(pending, {
+      noteId: note.id,
+      filePath: res.file.path,
+      action: "edit",
+      before: { body: note.body.trim() },
+      after: { body: res.note.body.trim() },
+      author: effectiveAuthor,
+      summary: "edited note",
+    });
+
+    setFiles(nextFiles);
+    setDirtyPaths(nextDirty);
+    setPending(nextPending);
+    setFocusedNoteId(note.id);
+    setStatusMessage(`Edited ${note.id}.`);
+  }
+
   function handleSetNoteStatus(
     note: NoteEntity,
     status: NoteStatus,
@@ -1923,6 +1972,7 @@ export function App() {
                       <div className="pane-scroll">
                         <NotesInbox
                           index={index}
+                          author={author}
                           resolutions={noteResolutions}
                           latestChangeSetId={latestChangeSetId}
                           onNavigateEntity={(entityId, noteId) => {
@@ -1931,6 +1981,7 @@ export function App() {
                             setRightPanelOpen(true);
                           }}
                           onReplyNote={handleReplyNote}
+                          onEditNote={handleEditNote}
                           onSetNoteStatus={handleSetNoteStatus}
                           onUpdateAnchorPath={handleUpdateAnchorPath}
                           onAcceptSuggestion={handleAcceptSuggestion}
@@ -1996,8 +2047,10 @@ export function App() {
                   role="separator"
                   aria-orientation="vertical"
                   aria-label="Resize sidebar"
-                  onMouseDown={() => {
+                  onMouseDown={(e) => {
+                    e.preventDefault();
                     resizingRef.current = true;
+                    document.body.classList.add("is-resizing-panel");
                   }}
                 />
               </>
@@ -2279,7 +2332,19 @@ export function App() {
                 </main>
 
                 {rightPanelOpen && (
-                  <aside className="right-pane">
+                  <>
+                  <div
+                    className="sidebar-resizer"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize References & Notes"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      rightResizingRef.current = true;
+                      document.body.classList.add("is-resizing-panel");
+                    }}
+                  />
+                  <aside className="right-pane" ref={rightPaneRef} style={{ width: rightPanelWidth }}>
                     <div className="sidebar-header">
                       <span>REFERENCES &amp; NOTES</span>
                       <button
@@ -2311,6 +2376,7 @@ export function App() {
                           onClearDraftTarget={() => setNoteDraftTarget(null)}
                           onCreateNote={handleCreateNote}
                           onReplyNote={handleReplyNote}
+                          onEditNote={handleEditNote}
                           onSetNoteStatus={handleSetNoteStatus}
                           onUpdateAnchorPath={handleUpdateAnchorPath}
                           onAcceptSuggestion={handleAcceptSuggestion}
@@ -2322,6 +2388,7 @@ export function App() {
                       <div className="empty-state">No entity selected.</div>
                     )}
                   </aside>
+                  </>
                 )}
               </div>
 

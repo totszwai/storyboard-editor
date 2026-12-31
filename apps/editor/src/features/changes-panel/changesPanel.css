@@ -146,3 +146,42 @@
 .changeset-history-tab { padding: 16px; overflow: auto; }
 .changeset-history-tab h2 { margin: 0 0 12px; font-size: 16px; }
 .changeset-history-tab .changeset-log-list { max-height: none; }
+
+.pending-change-button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pending-change-button:hover:not(:disabled) { background: var(--panel-2); }
+.pending-change-button:disabled { cursor: default; }
+.pending-change-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.pending-change-title .id-chip,
+.pending-change-title .change-field,
+.pending-change-title .badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.pending-change-detail {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}

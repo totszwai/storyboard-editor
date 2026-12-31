@@ -1,5 +1,6 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { NoteReplyInput } from "./NoteReplyInput.js";
+import { NoteEditControls, NoteEditedHistory } from "./NoteEditControls.js";
 import {
   CollapsedNoteLine,
   NoteReadButton,
@@ -41,6 +42,7 @@ export interface NotesPanelProps {
     anchors: NoteAnchor[];
   }) => void;
   onReplyNote: (note: NoteEntity, body: string) => void;
+  onEditNote: (note: NoteEntity, body: string) => void;
   onSetNoteStatus: (note: NoteEntity, status: NoteStatus, resolvedByChangeSet?: string) => void;
   onUpdateAnchorPath: (note: NoteEntity, anchorIndex: number, nextFieldPath: string) => void;
   index: StoryIndex;
@@ -65,6 +67,7 @@ export function NotesPanel({
   onClearDraftTarget,
   onCreateNote,
   onReplyNote,
+  onEditNote,
   onSetNoteStatus,
   onUpdateAnchorPath,
   index,
@@ -317,6 +320,8 @@ export function NotesPanel({
                 )}
 
               <div className="note-body">{note.body.trim()}</div>
+              <NoteEditedHistory note={note} />
+              <NoteEditControls note={note} author={author} onEditNote={onEditNote} />
 
               {note.kind === "suggestion" && note.status === "open" && (
                 <PanelSuggestion

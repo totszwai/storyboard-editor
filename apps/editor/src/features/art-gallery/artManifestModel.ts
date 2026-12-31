@@ -410,6 +410,33 @@ export function removeArtImage(
   return finish(context, params.assetId);
 }
 
+/**
+ * True when an entry other than the manifest still points at the image path, ignoring this entry's own
+ * reference with this asset id, so deleting the file would break that other reference.
+ */
+export function isAssetPathUsedElsewhere(
+  index: StoryIndex,
+  entityKey: string,
+  assetId: string,
+  path: string,
+): boolean {
+  const wanted = comparableAssetPath(path);
+  const mentionsPath = (value: unknown, ownerKey: string): boolean => {
+    if (isAssetRef(value)) {
+      if (comparableAssetPath(value.path) !== wanted) return false;
+      return ownerKey !== entityKey || value.asset_id !== assetId;
+    }
+    if (Array.isArray(value)) return value.some((item) => mentionsPath(item, ownerKey));
+    const record = asRecord(value);
+    return record ? Object.values(record).some((nested) => mentionsPath(nested, ownerKey)) : false;
+  };
+  for (const entity of index.entitiesByKey.values()) {
+    if (entity.kind === "art-manifest") continue;
+    if (mentionsPath(entity.data, entity.key)) return true;
+  }
+  return false;
+}
+
 export type ArtTarget =
   | { kind: "slot"; assetType: string; base: string }
   | { kind: "variant"; fieldPath: (string | number)[] }

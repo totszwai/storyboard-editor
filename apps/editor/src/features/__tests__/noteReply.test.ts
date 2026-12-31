@@ -41,13 +41,13 @@ describe("note replies", () => {
   it("renders a multiline reply box on the notes panel, inbox and suggestion card", () => {
     const panel = createElement(NotesPanel, {
       entity, index: indexStoryFiles([]), notes: [note], resolutions: new Map(), author: "eric",
-      onClearDraftTarget: noop, onCreateNote: noop, onReplyNote: noop,
+      onClearDraftTarget: noop, onCreateNote: noop, onReplyNote: noop, onEditNote: noop,
       onSetNoteStatus: noop, onUpdateAnchorPath: noop,
       read: { reader: "eric", expandedIds: new Set<string>(), onSetExpanded: () => {}, onSetNoteRead: () => {} },
     });
     const index = { ...indexStoryFiles([]), notes: [note] };
     const inbox = createElement(NotesInbox, {
-      index, resolutions: new Map(), onNavigateEntity: noop, onReplyNote: noop,
+      index, resolutions: new Map(), onNavigateEntity: noop, author: "eric", onReplyNote: noop, onEditNote: noop,
       onSetNoteStatus: noop, onUpdateAnchorPath: noop,
       read: { reader: "eric", expandedIds: new Set<string>(), onSetExpanded: () => {}, onSetNoteRead: () => {} }, onMarkNotesRead: noop,
     });
