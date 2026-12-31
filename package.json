@@ -1,6 +1,6 @@
 {
   "name": "storyboard-editor",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "private": true,
   "description": "Visual navigator and editor for story-ip-repo-workflow canonical story repositories.",
   "type": "module",
