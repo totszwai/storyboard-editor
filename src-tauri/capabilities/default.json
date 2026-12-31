@@ -8,6 +8,8 @@
   "permissions": [
     "core:default",
     "dialog:default",
+    "process:allow-restart",
+    "updater:default",
     "fs:default",
     "http:default",
     {

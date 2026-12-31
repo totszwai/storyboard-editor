@@ -116,6 +116,7 @@ import { ExplorerSidebar } from "./features/explorer/ExplorerSidebar.js";
 import { summarizeEntityIssues } from "./features/explorer/explorerModel.js";
 import { SearchSidebar } from "./features/search-sidebar/SearchSidebar.js";
 import { SettingsSidebar } from "./features/settings-sidebar/SettingsSidebar.js";
+import { checkForAppUpdateOnLaunch } from "./features/updater/appUpdater.js";
 import { currentZoomFactor, loadTextSize, useTextSizeEffects } from "./features/text-size/textSize.js";
 import { EditorTabs, type EditorTabItem } from "./features/editor-tabs/EditorTabs.js";
 import { ReviewTab } from "./features/review-tab/ReviewTab.js";
@@ -263,6 +264,7 @@ export function App() {
   const [author, setAuthor] = useState<string>("eric");
   const [ttsSettings, setTtsSettings] = useState<TtsSettings>(() => loadTtsSettings());
   const [textSize, setTextSize] = useState<number>(() => loadTextSize());
+  useEffect(() => checkForAppUpdateOnLaunch(), []);
   const changeTextSize = useTextSizeEffects(textSize, setTextSize);
   const handleChangeTtsSettings = useCallback((next: TtsSettings) => {
     setTtsSettings(next);
