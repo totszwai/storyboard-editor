@@ -16,6 +16,7 @@ import {
   MIN_TEXT_SIZE,
   TEXT_SIZE_STEP,
 } from "../text-size/textSize.js";
+import { checkForAppUpdate } from "../updater/appUpdater.js";
 
 export interface SettingsSidebarProps {
   author: string;
@@ -180,6 +181,15 @@ export function SettingsSidebar({
             Scales the whole app. Ctrl/Cmd + and Ctrl/Cmd − change it, Ctrl/Cmd 0 resets it.
           </p>
         </div>
+
+        {isDesktop && (
+          <div className="settings-section">
+            <div className="settings-section-title">Updates</div>
+            <button type="button" className="btn btn-xs" onClick={() => void checkForAppUpdate(true)}>
+              Check for updates
+            </button>
+          </div>
+        )}
 
         <div className="settings-section">
           <div className="settings-section-title">Read-Aloud (Kokoro Local)</div>

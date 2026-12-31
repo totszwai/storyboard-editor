@@ -45,19 +45,29 @@ jobs:
       - run: pnpm build
 
       - run: pnpm tauri build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Rename NSIS installer to lowercase
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          $signature = "$($installer.FullName).sig"
           Rename-Item $installer.FullName "storyboard-editor_${version}_x64-setup.exe"
+          Rename-Item $signature "storyboard-editor_${version}_x64-setup.exe.sig"
+
+      - name: Write updater manifest
+        run: node scripts/write-updater-manifest.mjs
 
       - uses: actions/upload-artifact@v4
         with:
           name: storyboard-editor-windows-installer
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
+            src-tauri/target/release/bundle/nsis/latest.json
           if-no-files-found: error
 
       - name: Attach installers to GitHub Release
@@ -65,4 +75,4 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" src-tauri/target/release/bundle/nsis/*.exe --clobber || gh release create "$GITHUB_REF_NAME" src-tauri/target/release/bundle/nsis/*.exe --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release upload "$GITHUB_REF_NAME" src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/nsis/*.sig src-tauri/target/release/bundle/nsis/latest.json --clobber || gh release create "$GITHUB_REF_NAME" src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/nsis/*.sig src-tauri/target/release/bundle/nsis/latest.json --title "$GITHUB_REF_NAME" --generate-notes
