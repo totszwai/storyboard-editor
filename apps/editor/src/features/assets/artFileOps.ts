@@ -192,3 +192,10 @@ export async function storeConceptImage(
   }
   throw new Error("Could not find a free file name in " + folder + ".");
 }
+
+/** Deletes one image file from the story folder; does nothing when it is already missing. */
+export async function deleteAssetFile(storyRoot: string, relativePath: string): Promise<void> {
+  const { exists, remove } = await import("@tauri-apps/plugin-fs");
+  const fullPath = joinPath(storyRoot, relativePath);
+  if (await exists(fullPath)) await remove(fullPath);
+}

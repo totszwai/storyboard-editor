@@ -212,7 +212,7 @@ export function ArtGallery({
                 storyRoot={actions.storyRoot}
                 version={version}
                 onOpen={() => setOpened(image)}
-                onRemove={image.unlinked ? undefined : () => actions.onRemoveArtImage(entity.key, image, false)}
+                onRemove={() => actions.onRemoveArtImage(entity.key, image, false)}
               />
             ))}
           </div>

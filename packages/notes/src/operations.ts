@@ -87,6 +87,64 @@ export function createNote(
   };
 }
 
+export interface NoteHistoryEntry {
+  text: string;
+  edited_at: string;
+  edited_by: string;
+}
+
+/** Earlier versions of a note body, oldest first. Notes written before editing existed have none. */
+export function readNoteHistory(note: NoteEntity): NoteHistoryEntry[] {
+  if (!Array.isArray(note.data.history)) return [];
+  return note.data.history.filter(
+    (entry): entry is NoteHistoryEntry =>
+      Boolean(entry) &&
+      typeof entry === "object" &&
+      typeof entry.text === "string" &&
+      typeof entry.edited_at === "string" &&
+      typeof entry.edited_by === "string",
+  );
+}
+
+export interface EditNoteBodyInput {
+  author: string;
+  body: string;
+  editedAt?: string;
+}
+
+/**
+ * Replaces a note's body when the editor is its author, appending the previous body
+ * to the append-only `history` list in the frontmatter.
+ */
+export function editNoteBody(note: NoteEntity, input: EditNoteBodyInput): NoteMutationResult {
+  const author = input.author.trim() || "eric";
+  if (note.author !== author) {
+    throw new Error("Only the note's author can edit it.");
+  }
+  const trimmedBody = input.body.trim();
+  if (!trimmedBody) {
+    throw new Error("Note text cannot be empty.");
+  }
+  if (trimmedBody === note.body.trim()) {
+    return { note, file: { path: note.path, content: note.rawContent } };
+  }
+
+  const editedAt = input.editedAt ?? new Date().toISOString();
+  const history: NoteHistoryEntry[] = [
+    ...readNoteHistory(note),
+    { text: note.body.trim(), edited_at: editedAt, edited_by: author },
+  ];
+  const nextData = clearReadByExcept({ ...note.data, history }, author);
+  assertValidNoteData(nextData);
+
+  const body = `\n${trimmedBody}\n`;
+  const file = serializeNoteFile(note, nextData, body);
+  return {
+    note: { ...note, body, data: nextData, rawContent: file.content },
+    file,
+  };
+}
+
 export function replyToNote(note: NoteEntity, input: ReplyNoteInput): NoteMutationResult {
   const trimmedBody = input.body.trim();
   if (!trimmedBody) {

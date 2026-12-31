@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import "./changesPanel.css";
 import { NOTHING_TO_SEND } from "@storyboard-editor/changes";
 import { ChangeSetLogList, isUndelivered } from "./ChangeSetLogList.js";
@@ -46,6 +46,31 @@ function formatVal(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "string") return `"${value}"`;
   return JSON.stringify(value);
+}
+
+/** One pending change as a full-width button: id tag and field on top, the change text below. */
+function PendingChangeButton({
+  tag,
+  title,
+  detail,
+  onClick,
+}: {
+  tag?: string;
+  title: ReactNode;
+  detail: string;
+  onClick?: () => void;
+}) {
+  return (
+    <button type="button" className="pending-change-button" onClick={onClick} disabled={!onClick}>
+      <span className="pending-change-title">
+        {tag && <span className="change-kind change-kind-move">{tag}</span>}
+        {title}
+      </span>
+      <span className="pending-change-detail" title={detail}>
+        {detail}
+      </span>
+    </button>
+  );
 }
 
 export function ChangesPanel({
@@ -193,25 +218,21 @@ export function ChangesPanel({
             <div className="pending-subsection">
               <h4>Edits ({allPendingEdits.length})</h4>
               {allPendingEdits.map((edit, idx) => (
-                <div key={`${edit.entity_id}-${edit.field_path}-${idx}`} className="change-row">
-                  <button
-                    type="button"
-                    className="id-chip"
-                    onClick={() => onSelectEntityId(edit.entity_id)}
-                  >
-                    {edit.entity_id}
-                  </button>
-                  {edit.field_path === "created" ? (
-                    <span className="change-detail">created “{String(edit.after)}”</span>
-                  ) : (
+                <PendingChangeButton
+                  key={`${edit.entity_id}-${edit.field_path}-${idx}`}
+                  title={
                     <>
-                      <code className="change-field">{edit.field_path}:</code>
-                      <span className="change-detail">
-                        {formatVal(edit.before)} → {formatVal(edit.after)}
-                      </span>
+                      <span className="id-chip">{edit.entity_id}</span>
+                      {edit.field_path !== "created" && <code className="change-field">{edit.field_path}</code>}
                     </>
-                  )}
-                </div>
+                  }
+                  detail={
+                    edit.field_path === "created"
+                      ? `created “${String(edit.after)}”`
+                      : `${formatVal(edit.before)} → ${formatVal(edit.after)}`
+                  }
+                  onClick={() => onSelectEntityId(edit.entity_id)}
+                />
               ))}
             </div>
           )}
@@ -220,19 +241,13 @@ export function ChangesPanel({
             <div className="pending-subsection">
               <h4>Pending Moves &amp; Continuity Flags ({allPendingMoves.length})</h4>
               {allPendingMoves.map((move, idx) => (
-                <div key={idx} className="change-row">
-                  <span className="change-kind change-kind-move">move</span>
-                  <button
-                    type="button"
-                    className="id-chip"
-                    onClick={() => onSelectEntityId(move.entity_id)}
-                  >
-                    {move.entity_id}
-                  </button>
-                  <span className="change-detail">
-                    {move.from_parent}[{move.from_index}] → {move.to_parent}[{move.to_index}]
-                  </span>
-                </div>
+                <PendingChangeButton
+                  key={idx}
+                  tag="move"
+                  title={<span className="id-chip">{move.entity_id}</span>}
+                  detail={`${move.from_parent}[${move.from_index}] → ${move.to_parent}[${move.to_index}]`}
+                  onClick={() => onSelectEntityId(move.entity_id)}
+                />
               ))}
               {allReviewFlags.length > 0 && (
                 <div className="changes-flags">
@@ -251,13 +266,19 @@ export function ChangesPanel({
             <div className="pending-subsection">
               <h4>Pending Note Activity ({allPendingNotes.length})</h4>
               {allPendingNotes.map((item, idx) => (
-                <div key={idx} className="change-row">
-                  <span className="badge badge-note">note</span>
-                  <code className="change-field">{item.field_path}</code>
-                  <span className="change-detail">
-                    {item.note ?? "updated"} by {item.author}
-                  </span>
-                </div>
+                <PendingChangeButton
+                  key={idx}
+                  title={
+                    <>
+                      <span className="badge badge-note">note</span>
+                      <code className="change-field">{item.field_path}</code>
+                    </>
+                  }
+                  detail={`${item.note ?? "updated"} by ${item.author}`}
+                  onClick={
+                    item.entity_id.startsWith("note:") ? undefined : () => onSelectEntityId(item.entity_id)
+                  }
+                />
               ))}
             </div>
           )}

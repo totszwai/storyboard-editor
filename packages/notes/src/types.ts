@@ -44,6 +44,7 @@ export interface NoteFrontmatter {
   severity?: SuggestionSeverity;
   resolution?: SuggestionResolution;
   resolved_by?: string;
+  history?: { text: string; edited_at: string; edited_by: string }[];
 }
 
 export interface SuggestionFields {

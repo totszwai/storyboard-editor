@@ -1,16 +1,18 @@
 import { useCallback, useRef, useState } from "react";
 import { indexStoryFiles, type VirtualFile } from "@storyboard-editor/repo";
+import { fileNameOf } from "../assets/assetPaths.js";
 import { parseEntityId } from "@storyboard-editor/schema";
 import type { PendingChangesState } from "@storyboard-editor/changes";
 import type { FolderHandle } from "../../folderLoader.js";
 import { canUseAssetFiles, listEntityAssetImages, pickAssetFile, storyRootPath } from "../assets/assetFiles.js";
-import { archiveSlotImage, storeConceptImage, writeSlotImage } from "../assets/artFileOps.js";
+import { archiveSlotImage, deleteAssetFile, storeConceptImage, writeSlotImage } from "../assets/artFileOps.js";
 import type { ArtActions } from "./ArtGallery.js";
 import {
   addArtImage,
   archiveAndRemoveArtImage,
   assetFolderForRef,
   linkExistingArtAsset,
+  isAssetPathUsedElsewhere,
   removeArtImage,
   setSlotImage,
   type ArtEditResult,
@@ -145,11 +147,36 @@ export function useArtGallery({ state, pushSnapshot, applyResult, setStatusMessa
   );
 
   const onRemoveArtImage = useCallback(
-    (entityKey: string, image: { asset_id: string; path: string }, isSlot: boolean) => {
+    (entityKey: string, image: { asset_id: string; path: string; unlinked?: boolean }, isSlot: boolean) => {
       void (async () => {
         try {
           const author = () => stateRef.current.author.trim() || "eric";
           const root = storyRootPath(stateRef.current.folderHandle);
+          // Concept art is deleted from disk after confirmation, or it would reappear as an unlinked folder image.
+          if (!isSlot) {
+            const question = "Delete concept art " + fileNameOf(image.path) + "? This deletes the image file.";
+            if (!window.confirm(question)) return;
+            const files = stateRef.current.files;
+            if (root && files) {
+              const index = indexStoryFiles(files);
+              if (!isAssetPathUsedElsewhere(index, entityKey, image.asset_id, image.path)) {
+                await deleteAssetFile(root, image.path);
+                setFolderVersion((version) => version + 1);
+              } else {
+                setStatusMessage("Image file kept because another entry still uses it.");
+              }
+            }
+            if (!image.unlinked) {
+              commit((latest) =>
+                removeArtImage(latest.files, latest.dirtyPaths, latest.pending, {
+                  entityKey,
+                  assetId: image.asset_id,
+                  author: author(),
+                }),
+              );
+            }
+            return;
+          }
           // A slot image left in the folder would reappear in its slot, so archive it instead.
           if (!isSlot || !root || isArchivedAssetPath(image.path)) {
             commit((latest) =>

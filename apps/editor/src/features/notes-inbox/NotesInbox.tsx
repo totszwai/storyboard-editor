@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { isNoteReadBy } from "@storyboard-editor/notes";
+import { NoteEditControls, NoteEditedHistory } from "../notes-panel/NoteEditControls.js";
 import { NoteReplyInput } from "../notes-panel/NoteReplyInput.js";
 import {
   CollapsedNoteLine,
@@ -22,7 +23,9 @@ export interface NotesInboxProps {
   resolutions: Map<string, NoteAnchorResolution>;
   latestChangeSetId?: string;
   onNavigateEntity: (entityId: string, noteId?: string) => void;
+  author: string;
   onReplyNote: (note: NoteEntity, body: string) => void;
+  onEditNote: (note: NoteEntity, body: string) => void;
   onSetNoteStatus: (note: NoteEntity, status: NoteStatus, resolvedByChangeSet?: string) => void;
   onUpdateAnchorPath: (note: NoteEntity, anchorIndex: number, nextFieldPath: string) => void;
   onAcceptSuggestion?: (note: NoteEntity) => void;
@@ -41,7 +44,9 @@ export function NotesInbox({
   resolutions,
   latestChangeSetId,
   onNavigateEntity,
+  author,
   onReplyNote,
+  onEditNote,
   onSetNoteStatus,
   onUpdateAnchorPath,
   onAcceptSuggestion,
@@ -334,6 +339,8 @@ export function NotesInbox({
                 ) : (
                   <div className="note-body">{note.body.trim()}</div>
                 )}
+                <NoteEditedHistory note={note} />
+                <NoteEditControls note={note} author={author} onEditNote={onEditNote} />
                 {note.kind === "suggestion" && typeof note.data.resolution === "string" && (
                   <div className="entity-path" style={{ marginTop: 4 }}>
                     {note.data.resolution}

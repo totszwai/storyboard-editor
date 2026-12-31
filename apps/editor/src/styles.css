@@ -1424,6 +1424,12 @@ html, body, #root {
   background: var(--accent);
 }
 
+body.is-resizing-panel,
+body.is-resizing-panel * {
+  user-select: none !important;
+  cursor: col-resize !important;
+}
+
 .sidebar-view {
   display: flex;
   flex-direction: column;
@@ -2833,3 +2839,9 @@ html, body, #root {
   font-size: 0.85em;
   opacity: 0.8;
 }
+
+.note-edited { margin-top: 4px; }
+.note-edited > summary { cursor: pointer; }
+.note-history-list { margin: 4px 0 0; padding-left: 18px; }
+.note-history-list .note-body { color: var(--muted); }
+.note-edit-box { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }

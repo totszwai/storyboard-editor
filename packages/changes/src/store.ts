@@ -126,7 +126,7 @@ export function recordCreatedSheet(
   return { items: [...state.items, item], reviewFlags: [...state.reviewFlags] };
 }
 
-export type NoteActivityAction = "create" | "reply" | "resolve" | "wontfix" | "reopen";
+export type NoteActivityAction = "create" | "reply" | "edit" | "resolve" | "wontfix" | "reopen";
 
 export interface RecordNoteActivityParams {
   noteId: string;

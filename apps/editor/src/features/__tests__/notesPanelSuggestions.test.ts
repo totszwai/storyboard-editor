@@ -45,7 +45,7 @@ function props(prose = "There, no mop would ever lift it.", note = suggestion): 
     onClearDraftTarget: noop,
     read: { reader: "eric", expandedIds: new Set<string>(), onSetExpanded: noop, onSetNoteRead: noop },
     onCreateNote: noop,
-    onReplyNote: noop,
+    onEditNote: vi.fn(), onReplyNote: noop,
     onSetNoteStatus: noop,
     onUpdateAnchorPath: noop,
     onAcceptSuggestion: vi.fn(),
