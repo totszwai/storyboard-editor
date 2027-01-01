@@ -10,7 +10,8 @@ async function writeViaTauri(rootPath: string, files: VirtualFile[]): Promise<vo
   const { exists, mkdir, remove, rename, writeTextFile } = await import("@tauri-apps/plugin-fs");
   const cleanRoot = rootPath.replace(/[\\/]+$/, "");
 
-  for (const file of files) {
+  // Files are independent, so write them concurrently.
+  await Promise.all(files.map(async (file) => {
     const normalizedRel = file.path.replace(/\\/g, "/").replace(/^\/+/, "");
     const dir = dirname(normalizedRel);
     if (dir) {
@@ -35,13 +36,13 @@ async function writeViaTauri(rootPath: string, files: VirtualFile[]): Promise<vo
       }
       await writeTextFile(targetPath, file.content);
     }
-  }
+  }));
 }
 
 async function writeViaBrowser(rootDir: FsDirHandle, files: VirtualFile[]): Promise<void> {
-  for (const file of files) {
+  await Promise.all(files.map(async (file) => {
     const segments = file.path.replace(/\\/g, "/").split("/").filter(Boolean);
-    if (segments.length === 0) continue;
+    if (segments.length === 0) return;
 
     let currentDir = rootDir;
     for (let i = 0; i < segments.length - 1; i++) {
@@ -62,7 +63,7 @@ async function writeViaBrowser(rootDir: FsDirHandle, files: VirtualFile[]): Prom
     const writable = await fileHandle.createWritable();
     await writable.write(file.content);
     await writable.close();
-  }
+  }));
 }
 
 export async function writeFilesToFolder(

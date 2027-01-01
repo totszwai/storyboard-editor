@@ -10,7 +10,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Checks the update server; when an update exists, offers "Install & restart". */
+/** Checks the update server; when an update exists, offers "Install and restart". */
 export async function checkForAppUpdate(manual: boolean): Promise<void> {
   if (!isDesktopApp()) {
     if (manual) window.alert("Updates are only available in the desktop app.");
@@ -24,7 +24,7 @@ export async function checkForAppUpdate(manual: boolean): Promise<void> {
     }
     const install = await ask(
       "Version " + update.version + " is available (you have " + update.currentVersion + ").\n\nInstall it and restart now?",
-      { title: "Update available", okLabel: "Install & restart", cancelLabel: "Later" },
+      { title: "Update available", okLabel: "Install and restart", cancelLabel: "Later" },
     );
     if (!install) return;
     await update.downloadAndInstall();
