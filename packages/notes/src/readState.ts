@@ -56,6 +56,11 @@ export function clearReadByExcept(
   return data;
 }
 
+/** Resolved notes count as read, so they never add to the unread count. */
+export function isNoteReadOrResolved(note: NoteEntity, participantId: string): boolean {
+  return isNoteReadBy(note, participantId) || note.status === "resolved";
+}
+
 /** Read and resolved notes show collapsed unless the user clicked them open. */
 export function shouldCollapseNote(note: NoteEntity, participantId: string, expanded: boolean): boolean {
   if (expanded) return false;

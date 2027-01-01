@@ -11,6 +11,8 @@ import {
   parseNoteFile,
   replyToNote,
   shouldCollapseNote,
+  isNoteReadOrResolved,
+  setNoteStatus,
   validateNoteFrontmatter,
 } from "../index.js";
 
@@ -102,5 +104,22 @@ describe("note body edits", () => {
 
     const replied = replyToNote(read.note, { author: "eric", body: "ok" });
     expect(clearReadByForEditedNoteBodies([read.file], [replied.file])).toEqual([]);
+  });
+});
+
+describe("resolved notes count as read", () => {
+  it("treats resolved notes as read for the unread count", () => {
+    expect(isNoteReadOrResolved(makeNote(), "eric")).toBe(false);
+    expect(isNoteReadOrResolved(makeNote(["eric"]), "eric")).toBe(true);
+    expect(isNoteReadOrResolved({ ...makeNote(), status: "resolved" }, "eric")).toBe(true);
+    expect(isNoteReadOrResolved({ ...makeNote(), status: "wontfix" }, "eric")).toBe(false);
+  });
+
+  it("marks a replied or resolved note read for the actor in the same write", () => {
+    const replied = replyToNote(makeNote(), { author: "eric", body: "Seen." }).note;
+    expect(getNoteReadBy(markNoteRead(replied, "eric")?.note ?? replied)).toContain("eric");
+    const resolved = setNoteStatus(makeNote(), "resolved").note;
+    const marked = markNoteRead(resolved, "eric");
+    expect(marked && getNoteReadBy(parseNoteFile(marked.file).note!)).toEqual(["eric"]);
   });
 });

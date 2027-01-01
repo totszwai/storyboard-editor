@@ -135,6 +135,8 @@
 }
 
 .pending-next-notify > summary { font-weight: 600; }
+.pending-next-notify-title { font-weight: 600; margin-top: 6px; }
+.pending-next-notify { margin-top: 6px; }
 .pending-subsection { margin-top: 6px; }
 .pending-subsection h4 { margin: 4px 0; font-size: 12px; }
 .changeset-log-main { min-width: 0; overflow-wrap: anywhere; }

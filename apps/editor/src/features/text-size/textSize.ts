@@ -1,10 +1,12 @@
 import { useCallback, useEffect, type Dispatch, type SetStateAction } from "react";
+import { isTauriRuntime } from "../../folderLoader.js";
 
 export const MIN_TEXT_SIZE = 90;
 export const MAX_TEXT_SIZE = 150;
 export const TEXT_SIZE_STEP = 5;
 export const DEFAULT_TEXT_SIZE = 100;
 const STORAGE_KEY = "storyboard-editor:text-size";
+const CONFIG_FILENAME = "text-size.json";
 
 /** Snaps to the nearest step and keeps the result within 90–150%. */
 export function clampTextSize(percent: number): number {
@@ -45,10 +47,42 @@ export function loadTextSize(): number {
 }
 
 export function saveTextSize(percent: number): void {
+  void saveTextSizeToConfig(percent);
   try {
     localStorage.setItem(STORAGE_KEY, String(percent));
   } catch {
     // Ignore storage quota / privacy mode failures.
+  }
+}
+
+/**
+ * Desktop keeps the text size in the app config directory, like participants, because the
+ * webview's localStorage is not relied on across restarts. Returns null when there is no saved file.
+ */
+export async function loadTextSizeFromConfig(): Promise<number | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const { BaseDirectory, exists, readTextFile } = await import("@tauri-apps/plugin-fs");
+    if (!(await exists(CONFIG_FILENAME, { baseDir: BaseDirectory.AppConfig }))) return null;
+    const parsed = JSON.parse(await readTextFile(CONFIG_FILENAME, { baseDir: BaseDirectory.AppConfig }));
+    return typeof parsed?.textSize === "number" ? clampTextSize(parsed.textSize) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveTextSizeToConfig(percent: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { BaseDirectory, exists, mkdir, writeTextFile } = await import("@tauri-apps/plugin-fs");
+    if (!(await exists("", { baseDir: BaseDirectory.AppConfig }))) {
+      await mkdir("", { baseDir: BaseDirectory.AppConfig, recursive: true });
+    }
+    await writeTextFile(CONFIG_FILENAME, JSON.stringify({ textSize: percent }) + "\n", {
+      baseDir: BaseDirectory.AppConfig,
+    });
+  } catch {
+    // localStorage still holds the value if the config file cannot be written.
   }
 }
 
@@ -73,6 +107,23 @@ export function useTextSizeEffects(
   useEffect(() => {
     applyTextSize(textSize);
   }, [textSize]);
+
+  // The saved desktop value lives in the app config file; adopt it once it has been read.
+  useEffect(() => {
+    let cancelled = false;
+    void loadTextSizeFromConfig().then((saved) => {
+      if (cancelled || saved === null) return;
+      setTextSize(saved);
+      try {
+        localStorage.setItem(STORAGE_KEY, String(saved));
+      } catch {
+        // ignore
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [setTextSize]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {

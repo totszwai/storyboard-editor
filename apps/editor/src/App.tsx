@@ -1257,9 +1257,11 @@ export function App() {
     pushSnapshot(files, dirtyPaths, pending);
 
     const res = replyToNote(note, { author: effectiveAuthor, body: replyBody });
-    const nextFiles = mergeVirtualFiles(files, [res.file]);
+    // Replying means the reader has seen the note; fold read_by into the same write.
+    const replyFile = markNoteRead(res.note, effectiveAuthor)?.file ?? res.file;
+    const nextFiles = mergeVirtualFiles(files, [replyFile]);
     const nextDirty = new Set(dirtyPaths);
-    nextDirty.add(res.file.path);
+    nextDirty.add(replyFile.path);
 
     const nextPending = recordNoteActivity(pending, {
       noteId: note.id,
@@ -1321,9 +1323,11 @@ export function App() {
       resolution: note.kind === "suggestion" && status === "resolved" ? "rejected" : undefined,
       resolvedBy: status === "open" ? undefined : effectiveAuthor,
     });
-    const nextFiles = mergeVirtualFiles(files, [res.file]);
+    const statusFile =
+      status === "resolved" ? (markNoteRead(res.note, effectiveAuthor)?.file ?? res.file) : res.file;
+    const nextFiles = mergeVirtualFiles(files, [statusFile]);
     const nextDirty = new Set(dirtyPaths);
-    nextDirty.add(res.file.path);
+    nextDirty.add(statusFile.path);
 
     const action =
       status === "resolved" ? "resolve" : status === "wontfix" ? "wontfix" : "reopen";
@@ -1377,7 +1381,7 @@ export function App() {
     if (target.isExternalProse) written.push({ path: target.filePath, content: nextText });
 
     const resolved = setNoteStatus(current, "resolved", { resolution: "accepted", resolvedBy: effectiveAuthor });
-    written.push(resolved.file);
+    written.push(markNoteRead(resolved.note, effectiveAuthor)?.file ?? resolved.file);
     const nextFiles = mergeVirtualFiles(files, written);
     const nextDirty = new Set(dirtyPaths);
     for (const file of written) nextDirty.add(file.path);
@@ -1422,7 +1426,7 @@ export function App() {
       resolution: "rejected",
       resolvedBy: effectiveAuthor,
     });
-    const nextFiles = mergeVirtualFiles(files, [resolved.file]);
+    const nextFiles = mergeVirtualFiles(files, [markNoteRead(resolved.note, effectiveAuthor)?.file ?? resolved.file]);
     const nextDirty = new Set(dirtyPaths);
     nextDirty.add(resolved.file.path);
 
