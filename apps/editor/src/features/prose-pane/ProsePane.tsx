@@ -264,6 +264,16 @@ export function ProsePane({
     setSelectedQuote("");
   }, [entity.id, entity.path]);
 
+  // A newly opened passage starts at its top, so Play reads from the first sentence.
+  useLayoutEffect(() => {
+    proseScrollTopRef.current = 0;
+    for (const element of [textareaRef.current, readingContainerRef.current]) {
+      if (!element) continue;
+      element.scrollTop = 0;
+      if (element instanceof HTMLTextAreaElement) element.setSelectionRange(0, 0);
+    }
+  }, [entity.id, entity.path]);
+
   useEffect(() => {
     hoverNoteQuote(null);
     clearPinnedNoteQuote();

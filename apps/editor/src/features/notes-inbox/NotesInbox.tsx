@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { isNoteReadBy } from "@storyboard-editor/notes";
+import { isNoteReadOrResolved } from "@storyboard-editor/notes";
 import { NoteEditControls, NoteEditedHistory } from "../notes-panel/NoteEditControls.js";
 import { NoteReplyInput } from "../notes-panel/NoteReplyInput.js";
 import {
@@ -113,7 +113,7 @@ export function NotesInbox({
         if (entityFilter !== "all" && !note.anchors.some((a) => a.entity_id === entityFilter)) {
           return false;
         }
-        if (unreadOnly && isNoteReadBy(note, read.reader)) return false;
+        if (unreadOnly && isNoteReadOrResolved(note, read.reader)) return false;
         return true;
       })
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -198,13 +198,13 @@ export function NotesInbox({
           aria-pressed={unreadOnly}
           onClick={() => setUnreadOnly((prev) => !prev)}
         >
-          Unread ({index.notes.filter((note) => !isNoteReadBy(note, read.reader)).length})
+          Unread ({index.notes.filter((note) => !isNoteReadOrResolved(note, read.reader)).length})
         </button>
         <button
           type="button"
           className="btn btn-xs"
-          disabled={!filteredNotes.some((note) => !isNoteReadBy(note, read.reader))}
-          onClick={() => onMarkNotesRead(filteredNotes.filter((note) => !isNoteReadBy(note, read.reader)))}
+          disabled={!filteredNotes.some((note) => !isNoteReadOrResolved(note, read.reader))}
+          onClick={() => onMarkNotesRead(filteredNotes.filter((note) => !isNoteReadOrResolved(note, read.reader)))}
         >
           Mark all read
         </button>

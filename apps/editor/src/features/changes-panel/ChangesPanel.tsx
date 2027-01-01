@@ -209,97 +209,6 @@ export function ChangesPanel({
             </button>
           </div>
 
-          {pendingCount > 0 && (
-            <details className="pending-moves-box changes-collapsible pending-next-notify">
-              <summary className="changes-collapsible-summary">
-                <span>Changes included in next notify ({pendingCount})</span>
-              </summary>
-          {allPendingEdits.length > 0 && (
-            <div className="pending-subsection">
-              <h4>Edits ({allPendingEdits.length})</h4>
-              {allPendingEdits.map((edit, idx) => (
-                <PendingChangeButton
-                  key={`${edit.entity_id}-${edit.field_path}-${idx}`}
-                  title={
-                    <>
-                      <span className="id-chip">{edit.entity_id}</span>
-                      {edit.field_path !== "created" && <code className="change-field">{edit.field_path}</code>}
-                    </>
-                  }
-                  detail={
-                    edit.field_path === "created"
-                      ? `created “${String(edit.after)}”`
-                      : `${formatVal(edit.before)} → ${formatVal(edit.after)}`
-                  }
-                  onClick={() => onSelectEntityId(edit.entity_id)}
-                />
-              ))}
-            </div>
-          )}
-
-          {(allPendingMoves.length > 0 || allReviewFlags.length > 0) && (
-            <div className="pending-subsection">
-              <h4>Pending Moves &amp; Continuity Flags ({allPendingMoves.length})</h4>
-              {allPendingMoves.map((move, idx) => (
-                <PendingChangeButton
-                  key={idx}
-                  tag="move"
-                  title={<span className="id-chip">{move.entity_id}</span>}
-                  detail={`${move.from_parent}[${move.from_index}] → ${move.to_parent}[${move.to_index}]`}
-                  onClick={() => onSelectEntityId(move.entity_id)}
-                />
-              ))}
-              {allReviewFlags.length > 0 && (
-                <div className="changes-flags">
-                  <span className="changes-flags-label">Continuity review flags:</span>
-                  {allReviewFlags.map((flag) => (
-                    <span key={flag} className="flag-chip">
-                      {flag}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {allPendingNotes.length > 0 && (
-            <div className="pending-subsection">
-              <h4>Pending Note Activity ({allPendingNotes.length})</h4>
-              {allPendingNotes.map((item, idx) => (
-                <PendingChangeButton
-                  key={idx}
-                  title={
-                    <>
-                      <span className="badge badge-note">note</span>
-                      <code className="change-field">{item.field_path}</code>
-                    </>
-                  }
-                  detail={`${item.note ?? "updated"} by ${item.author}`}
-                  onClick={
-                    item.entity_id.startsWith("note:") ? undefined : () => onSelectEntityId(item.entity_id)
-                  }
-                />
-              ))}
-            </div>
-          )}
-              <button
-                type="button"
-                className="btn btn-xs"
-                disabled={!canWriteRepo || clearing}
-                onClick={async () => {
-                  if (!window.confirm(`Clear ${pendingCount} pending change(s) without notifying anyone?`)) return;
-                  setClearing(true);
-                  try {
-                    await onClearPending();
-                  } finally {
-                    setClearing(false);
-                  }
-                }}
-              >
-                {clearing ? "Clearing…" : "Clear"}
-              </button>
-            </details>
-          )}
         </section>
 
         <aside className="changes-sidebar">
@@ -341,6 +250,15 @@ export function ChangesPanel({
               ))}
             </div>
 
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={sending || !hasChangesToNotify || selectedNotifyIds.length === 0}
+              onClick={handleNotifyClick}
+            >
+              {sending ? "Sending…" : "Notify update"}
+            </button>
+
             <label className="participant-field">
               <span>Summary note</span>
               <textarea
@@ -352,16 +270,98 @@ export function ChangesPanel({
               />
             </label>
 
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={sending || !hasChangesToNotify || selectedNotifyIds.length === 0}
-              onClick={handleNotifyClick}
-            >
-              {sending ? "Sending…" : "Notify update"}
-            </button>
+            {pendingCount > 0 && (
+              <div className="pending-moves-box pending-next-notify">
+                <div className="pending-next-notify-title">Changes included in next notify ({pendingCount})</div>
+            {allPendingEdits.length > 0 && (
+              <div className="pending-subsection">
+                <h4>Edits ({allPendingEdits.length})</h4>
+                {allPendingEdits.map((edit, idx) => (
+                  <PendingChangeButton
+                    key={`${edit.entity_id}-${edit.field_path}-${idx}`}
+                    title={
+                      <>
+                        <span className="id-chip">{edit.entity_id}</span>
+                        {edit.field_path !== "created" && <code className="change-field">{edit.field_path}</code>}
+                      </>
+                    }
+                    detail={
+                      edit.field_path === "created"
+                        ? `created “${String(edit.after)}”`
+                        : `${formatVal(edit.before)} → ${formatVal(edit.after)}`
+                    }
+                    onClick={() => onSelectEntityId(edit.entity_id)}
+                  />
+                ))}
+              </div>
+            )}
 
-            {lastDeliveries.length > 0 && (
+            {(allPendingMoves.length > 0 || allReviewFlags.length > 0) && (
+              <div className="pending-subsection">
+                <h4>Pending Moves &amp; Continuity Flags ({allPendingMoves.length})</h4>
+                {allPendingMoves.map((move, idx) => (
+                  <PendingChangeButton
+                    key={idx}
+                    tag="move"
+                    title={<span className="id-chip">{move.entity_id}</span>}
+                    detail={`${move.from_parent}[${move.from_index}] → ${move.to_parent}[${move.to_index}]`}
+                    onClick={() => onSelectEntityId(move.entity_id)}
+                  />
+                ))}
+                {allReviewFlags.length > 0 && (
+                  <div className="changes-flags">
+                    <span className="changes-flags-label">Continuity review flags:</span>
+                    {allReviewFlags.map((flag) => (
+                      <span key={flag} className="flag-chip">
+                        {flag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {allPendingNotes.length > 0 && (
+              <div className="pending-subsection">
+                <h4>Pending Note Activity ({allPendingNotes.length})</h4>
+                {allPendingNotes.map((item, idx) => (
+                  <PendingChangeButton
+                    key={idx}
+                    title={
+                      <>
+                        <span className="badge badge-note">note</span>
+                        <code className="change-field">{item.field_path}</code>
+                      </>
+                    }
+                    detail={`${item.note ?? "updated"} by ${item.author}`}
+                    onClick={
+                      item.entity_id.startsWith("note:") ? undefined : () => onSelectEntityId(item.entity_id)
+                    }
+                  />
+                ))}
+              </div>
+            )}
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  disabled={!canWriteRepo || clearing}
+                  onClick={async () => {
+                    if (!window.confirm(`Clear ${pendingCount} pending change(s) without notifying anyone?`)) return;
+                    setClearing(true);
+                    try {
+                      await onClearPending();
+                    } finally {
+                      setClearing(false);
+                    }
+                  }}
+                >
+                  {clearing ? "Clearing…" : "Clear"}
+                </button>
+              </div>
+            )}
+
+
+                  {lastDeliveries.length > 0 && (
               <div className="delivery-results">
                 <div className="muted-label">Latest delivery results:</div>
                 {lastDeliveries.map((res, idx) => (
