@@ -235,3 +235,80 @@ export async function scanFolder(
   }
   return null;
 }
+
+function normalizeRelPath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/^\/+/, "");
+}
+
+async function readTauriFiles(
+  rootPath: string,
+  paths: string[],
+  shouldRead: (path: string, stamp: FileStamp) => boolean,
+  scan: DiskScan,
+): Promise<void> {
+  const { readTextFile } = await import("@tauri-apps/plugin-fs");
+  const cleanRoot = rootPath.replace(/[\\/]+$/, "");
+  await Promise.all(
+    paths.map(async (path) => {
+      try {
+        const stamp = await statTauriFile(`${cleanRoot}/${path}`);
+        scan.stamps.set(path, stamp);
+        if (shouldRead(path, stamp)) {
+          scan.contents.set(path, await readTextFile(`${cleanRoot}/${path}`));
+        }
+      } catch {
+        // Missing file: leave it out of the scan, same as a full scan would.
+      }
+    }),
+  );
+}
+
+async function readBrowserFiles(
+  rootDir: FsDirHandle,
+  paths: string[],
+  shouldRead: (path: string, stamp: FileStamp) => boolean,
+  scan: DiskScan,
+): Promise<void> {
+  await Promise.all(
+    paths.map(async (path) => {
+      try {
+        let dir = rootDir;
+        const segments = path.split("/").filter(Boolean);
+        for (const segment of segments.slice(0, -1)) {
+          if (!dir.getDirectoryHandle) return;
+          dir = await dir.getDirectoryHandle(segment);
+        }
+        if (!dir.getFileHandle) return;
+        const file = await (await dir.getFileHandle(segments[segments.length - 1])).getFile();
+        const stamp = { lastModified: file.lastModified, size: file.size };
+        scan.stamps.set(path, stamp);
+        if (shouldRead(path, stamp)) scan.contents.set(path, await file.text());
+      } catch {
+        // Missing file: leave it out of the scan, same as a full scan would.
+      }
+    }),
+  );
+}
+
+/**
+ * Stamps (and, where shouldRead selects, contents) for only the named files,
+ * instead of walking the whole folder. Missing files are absent from the scan.
+ * Returns null for read-only folders, which cannot be re-read.
+ */
+export async function readFolderFiles(
+  handle: FolderHandle,
+  paths: Iterable<string>,
+  shouldRead: (path: string, stamp: FileStamp) => boolean = () => true,
+): Promise<DiskScan | null> {
+  const uniquePaths = Array.from(new Set(Array.from(paths, normalizeRelPath))).filter(Boolean);
+  const scan: DiskScan = { stamps: new Map(), contents: new Map() };
+  if (handle.mode === "tauri") {
+    await readTauriFiles(handle.rootPath, uniquePaths, shouldRead, scan);
+    return scan;
+  }
+  if (handle.mode === "browser") {
+    await readBrowserFiles(handle.dirHandle, uniquePaths, shouldRead, scan);
+    return scan;
+  }
+  return null;
+}

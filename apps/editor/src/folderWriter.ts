@@ -9,39 +9,44 @@ function dirname(relPath: string): string {
 async function writeViaTauri(rootPath: string, files: VirtualFile[]): Promise<void> {
   const { exists, mkdir, remove, rename, writeTextFile } = await import("@tauri-apps/plugin-fs");
   const cleanRoot = rootPath.replace(/[\\/]+$/, "");
+  const normalized = files.map((file) => ({
+    content: file.content,
+    relPath: file.path.replace(/\\/g, "/").replace(/^\/+/, ""),
+  }));
 
-  for (const file of files) {
-    const normalizedRel = file.path.replace(/\\/g, "/").replace(/^\/+/, "");
-    const dir = dirname(normalizedRel);
-    if (dir) {
+  // Create each needed directory once, then write files in parallel.
+  const dirs = Array.from(new Set(normalized.map((file) => dirname(file.relPath)).filter(Boolean)));
+  await Promise.all(
+    dirs.map(async (dir) => {
       const fullDir = `${cleanRoot}/${dir}`;
-      if (!(await exists(fullDir))) {
-        await mkdir(fullDir, { recursive: true });
-      }
-    }
+      if (!(await exists(fullDir))) await mkdir(fullDir, { recursive: true });
+    }),
+  );
 
-    const targetPath = `${cleanRoot}/${normalizedRel}`;
-    const tempPath = `${targetPath}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-    try {
-      await writeTextFile(tempPath, file.content);
-      await rename(tempPath, targetPath);
-    } catch {
-      // On Windows, rename over an existing file can fail depending on FS semantics; fall back cleanly.
+  await Promise.all(
+    normalized.map(async (file) => {
+      const targetPath = `${cleanRoot}/${file.relPath}`;
+      const tempPath = `${targetPath}.tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       try {
-        if (await exists(tempPath)) await remove(tempPath);
+        await writeTextFile(tempPath, file.content);
+        await rename(tempPath, targetPath);
       } catch {
-        // ignore cleanup error
+        // On Windows, rename over an existing file can fail depending on FS semantics; fall back cleanly.
+        try {
+          if (await exists(tempPath)) await remove(tempPath);
+        } catch {
+          // ignore cleanup error
+        }
+        await writeTextFile(targetPath, file.content);
       }
-      await writeTextFile(targetPath, file.content);
-    }
-  }
+    }),
+  );
 }
 
 async function writeViaBrowser(rootDir: FsDirHandle, files: VirtualFile[]): Promise<void> {
-  for (const file of files) {
+  await Promise.all(files.map(async (file) => {
     const segments = file.path.replace(/\\/g, "/").split("/").filter(Boolean);
-    if (segments.length === 0) continue;
+    if (segments.length === 0) return;
 
     let currentDir = rootDir;
     for (let i = 0; i < segments.length - 1; i++) {
@@ -62,7 +67,7 @@ async function writeViaBrowser(rootDir: FsDirHandle, files: VirtualFile[]): Prom
     const writable = await fileHandle.createWritable();
     await writable.write(file.content);
     await writable.close();
-  }
+  }));
 }
 
 export async function writeFilesToFolder(

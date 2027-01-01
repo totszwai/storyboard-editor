@@ -399,6 +399,8 @@ html, body, #root {
 .btn-xs { padding: 3px 8px; font-size: 11px; }
 .btn-primary { background: var(--accent); color: #0c1118; border-color: var(--accent); font-weight: 600; }
 .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-saving { animation: btn-saving-pulse 0.9s ease-in-out infinite; }
+@keyframes btn-saving-pulse { 50% { opacity: 0.55; } }
 /* Selected toggles: .btn is filled with the accent color, so keep dark text and add a ring. */
 .btn-active {
   color: #0b1018;

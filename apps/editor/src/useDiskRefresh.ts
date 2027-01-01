@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { VirtualFile } from "@storyboard-editor/repo";
-import { scanFolder, type FolderHandle, type StampMap } from "./folderLoader.js";
+import { readFolderFiles, scanFolder, type FolderHandle, type StampMap } from "./folderLoader.js";
 import {
   findDiskOverwrites,
   mergeDiskChanges,
@@ -153,7 +153,7 @@ export function useDiskRefresh({
     if (!handle || handle.mode === "readonly" || paths.length === 0) return;
     const wanted = new Set(paths.map((path) => path.replace(/\\/g, "/")));
     try {
-      const scan = await scanFolder(handle, () => false);
+      const scan = await readFolderFiles(handle, wanted, () => false);
       if (!scan) return;
       const next = new Map(baselineRef.current);
       for (const path of wanted) {
@@ -173,7 +173,10 @@ export function useDiskRefresh({
   const findSaveOverwrites = useCallback(async (dirtyPaths: Set<string>): Promise<string[]> => {
     const handle = stateRef.current.folderHandle;
     if (!handle || handle.mode === "readonly") return [];
-    const scan = await scanFolder(handle, () => true);
+    // Only dirty files can be overwritten, and only stamp-changed ones need reading.
+    const scan = await readFolderFiles(handle, dirtyPaths, (path, stamp) =>
+      !sameStamp(baselineRef.current.get(path), stamp),
+    );
     if (!scan) return [];
     return findDiskOverwrites(
       dirtyPaths,
@@ -188,8 +191,8 @@ export function useDiskRefresh({
   const readDiskFile = useCallback(async (path: string): Promise<string | null> => {
     const handle = stateRef.current.folderHandle;
     if (!handle || handle.mode === "readonly") return null;
-    const scan = await scanFolder(handle, (candidate) => candidate === path);
-    return scan?.contents.get(path) ?? null;
+    const scan = await readFolderFiles(handle, [path]);
+    return scan?.contents.get(path.replace(/\\/g, "/").replace(/^\/+/, "")) ?? null;
   }, []);
 
   const reloadConflicts = useCallback(async () => {

@@ -277,6 +277,8 @@ export function App() {
   }, [ttsSettings.backend]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const saveStateTimerRef = useRef<number | null>(null);
   const [rawParseError, setRawParseError] = useState<string | null>(null);
 
   // VS Code-style shell state
@@ -1161,8 +1163,15 @@ export function App() {
     setStatusMessage("Discarded unsaved changes.");
   }
 
+  function showSaveStateBriefly(state: "saved" | "error") {
+    setSaveState(state);
+    if (saveStateTimerRef.current !== null) window.clearTimeout(saveStateTimerRef.current);
+    saveStateTimerRef.current = window.setTimeout(() => setSaveState("idle"), 1500);
+  }
+
   async function handleSave() {
-    if (!files || !folderHandle || dirtyPaths.size === 0 || hasParseError) return;
+    if (!files || !folderHandle || dirtyPaths.size === 0 || hasParseError || saveState === "saving") return;
+    setSaveState("saving");
     try {
       const overwrites = await diskRefresh.findSaveOverwrites(dirtyPaths);
       if (overwrites.length > 0) {
@@ -1172,6 +1181,7 @@ export function App() {
             "\n\nSaving will overwrite those changes (for example replies agents added to a note). Overwrite anyway?",
         );
         if (!proceed) {
+          setSaveState("idle");
           setStatusMessage("Save cancelled. Your edits are kept; use Reload from disk to see the disk version.");
           void diskRefresh.refreshFromDisk(true);
           return;
@@ -1203,8 +1213,10 @@ export function App() {
       await diskRefresh.noteFilesWritten(filesToWrite.map((f) => f.path));
       setStatusMessage(`Saved ${filesToWrite.length} file(s).`);
       setLoadError(null);
+      showSaveStateBriefly("saved");
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
+      showSaveStateBriefly("error");
     }
   }
 
@@ -1846,8 +1858,8 @@ export function App() {
               </button>
               <button
                 type="button"
-                className="btn btn-primary btn-xs"
-                disabled={!canSave}
+                className={`btn btn-primary btn-xs${saveState === "saving" ? " btn-saving" : ""}`}
+                disabled={!canSave || saveState === "saving"}
                 onClick={handleSave}
                 title={
                   hasParseError
@@ -1857,7 +1869,13 @@ export function App() {
                       : "Save changed files to disk"
                 }
               >
-                Save{dirtyPaths.size > 0 ? ` (${dirtyPaths.size})` : ""}
+                {saveState === "saving"
+                  ? "Saving…"
+                  : saveState === "saved"
+                    ? "Saved"
+                    : saveState === "error"
+                      ? "Save failed"
+                      : `Save${dirtyPaths.size > 0 ? ` (${dirtyPaths.size})` : ""}`}
               </button>
               <button
                 type="button"
