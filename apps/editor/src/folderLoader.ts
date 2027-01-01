@@ -235,3 +235,63 @@ export async function scanFolder(
   }
   return null;
 }
+
+export interface FolderFileRead {
+  stamp: FileStamp;
+  content: string;
+}
+
+function normalizeRelPath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/^\/+/, "");
+}
+
+async function readTauriPath(rootPath: string, rel: string, includeContent: boolean): Promise<FolderFileRead | null> {
+  const { exists, readTextFile } = await import("@tauri-apps/plugin-fs");
+  const fullPath = `${rootPath}/${rel}`;
+  if (!(await exists(fullPath))) return null;
+  const stamp = await statTauriFile(fullPath);
+  return { stamp, content: includeContent ? await readTextFile(fullPath) : "" };
+}
+
+async function readBrowserPath(rootDir: FsDirHandle, rel: string, includeContent: boolean): Promise<FolderFileRead | null> {
+  const segments = rel.split("/").filter(Boolean);
+  if (segments.length === 0) return null;
+  let dir = rootDir;
+  try {
+    for (const segment of segments.slice(0, -1)) {
+      if (!dir.getDirectoryHandle) return null;
+      dir = await dir.getDirectoryHandle(segment);
+    }
+    if (!dir.getFileHandle) return null;
+    const file = await (await dir.getFileHandle(segments[segments.length - 1])).getFile();
+    const stamp = { lastModified: file.lastModified, size: file.size };
+    return { stamp, content: includeContent ? await file.text() : "" };
+  } catch (err) {
+    if (err instanceof DOMException && (err.name === "NotFoundError" || err.name === "TypeMismatchError")) return null;
+    throw err;
+  }
+}
+
+/**
+ * Reads only the listed files (and their stamps) instead of walking the whole folder.
+ * Missing files are left out of the result. Returns null for read-only folders.
+ */
+export async function readFolderFiles(
+  handle: FolderHandle,
+  paths: Iterable<string>,
+  includeContent = true,
+): Promise<Map<string, FolderFileRead> | null> {
+  if (handle.mode === "readonly") return null;
+  const result = new Map<string, FolderFileRead>();
+  const uniquePaths = Array.from(new Set(Array.from(paths, normalizeRelPath)));
+  await Promise.all(
+    uniquePaths.map(async (rel) => {
+      const read =
+        handle.mode === "tauri"
+          ? await readTauriPath(handle.rootPath.replace(/[\\/]+$/, ""), rel, includeContent)
+          : await readBrowserPath(handle.dirHandle, rel, includeContent);
+      if (read) result.set(rel, read);
+    }),
+  );
+  return result;
+}

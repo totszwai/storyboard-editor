@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { VirtualFile } from "@storyboard-editor/repo";
-import { scanFolder, type FolderHandle, type StampMap } from "./folderLoader.js";
+import { readFolderFiles, scanFolder, type FolderHandle, type StampMap } from "./folderLoader.js";
 import {
   findDiskOverwrites,
   mergeDiskChanges,
@@ -153,11 +153,12 @@ export function useDiskRefresh({
     if (!handle || handle.mode === "readonly" || paths.length === 0) return;
     const wanted = new Set(paths.map((path) => path.replace(/\\/g, "/")));
     try {
-      const scan = await scanFolder(handle, () => false);
-      if (!scan) return;
+      // Stat only the written files instead of walking the whole folder.
+      const written = await readFolderFiles(handle, wanted, false);
+      if (!written) return;
       const next = new Map(baselineRef.current);
       for (const path of wanted) {
-        const stamp = scan.stamps.get(path);
+        const stamp = written.get(path)?.stamp;
         if (stamp) next.set(path, stamp);
         else next.delete(path);
       }
@@ -173,23 +174,24 @@ export function useDiskRefresh({
   const findSaveOverwrites = useCallback(async (dirtyPaths: Set<string>): Promise<string[]> => {
     const handle = stateRef.current.folderHandle;
     if (!handle || handle.mode === "readonly") return [];
-    const scan = await scanFolder(handle, () => true);
-    if (!scan) return [];
-    return findDiskOverwrites(
-      dirtyPaths,
-      stateRef.current.savedFiles,
-      baselineRef.current,
-      scan.stamps,
-      scan.contents,
-    );
+    // Only dirty files can be overwritten, so read just those instead of the whole folder.
+    const diskFiles = await readFolderFiles(handle, dirtyPaths);
+    if (!diskFiles) return [];
+    const stamps: StampMap = new Map();
+    const contents = new Map<string, string>();
+    for (const [path, file] of diskFiles) {
+      stamps.set(path, file.stamp);
+      contents.set(path, file.content);
+    }
+    return findDiskOverwrites(dirtyPaths, stateRef.current.savedFiles, baselineRef.current, stamps, contents);
   }, []);
 
   /** Reads one file straight from disk, or null when it does not exist. */
   const readDiskFile = useCallback(async (path: string): Promise<string | null> => {
     const handle = stateRef.current.folderHandle;
     if (!handle || handle.mode === "readonly") return null;
-    const scan = await scanFolder(handle, (candidate) => candidate === path);
-    return scan?.contents.get(path) ?? null;
+    const diskFiles = await readFolderFiles(handle, [path]);
+    return diskFiles?.get(path.replace(/\\/g, "/").replace(/^\/+/, ""))?.content ?? null;
   }, []);
 
   const reloadConflicts = useCallback(async () => {
